@@ -1,0 +1,11 @@
+{
+  "name": "acadxl-helix-3d",
+  "version": "1.0.0",
+  "description": "AcadXL — helical path of a charged particle in a uniform magnetic field (interactive metallic 3D, Three.js, offline) + 9:16 reel",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": { "three": "^0.160.0" },
+  "devDependencies": { "esbuild": "^0.28.1" }
+}

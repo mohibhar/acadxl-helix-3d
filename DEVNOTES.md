@@ -1,0 +1,183 @@
+# AcadXL-Helix-3D — dev notes
+
+Helical path of a charged particle in a **uniform magnetic field**, built with the
+`acadxl-threejs-reels` skill. Deliverable = the 9:16 reel `AcadXL-Helix3D.mp4`.
+
+## The physics shown
+- Velocity splits: `v∥ = v cosθ` (along **B**) and `v⊥ = v sinθ` (across **B**).
+- Across **B** → circle, **radius `r = m v⊥ / (qB)`**.
+- Period `T = 2πm/(qB)` (same for every turn, independent of speed).
+- Along **B** → uniform drift → **pitch `p = v∥ T = 2π m v∥ /(qB)`** (rise per turn).
+- Circle + drift = a **helix**.
+
+## Reel beats (~29.7 s, constant angular speed = physically honest)
+1. title card →
+2. **top view** (camera straight down **B**): charge enters, goes round **one full circle**; radius `r` marked →
+3. camera **slowly tilts top→side** while the charge keeps going (helix revealed, "drifts upward") →
+4. **side view**: it's a helix; **pitch `p`** marked with a double-arrow + guide ticks (one turn) →
+5. result card (r, T, pitch formulas, staged) →
+6. AcadXL outro lock-up.
+
+## Key implementation notes (`src/main.js`)
+- **Camera** = spherical `setCam()` with a *continuous, non-degenerate up* vector
+  `up = (-sinEl·sinAz, cosEl, -sinEl·cosAz)` → a true straight-down top view (perfect
+  circle) at `el = π/2` with no gimbal flip, smoothly tilting to side at `el ≈ 0.14`.
+  Reel owns the camera (`setCam`); interactive uses OrbitControls.
+- Helix `posOf(phi) = (R cosφ, (PITCH/2π)φ, R sinφ)`; trail = a **Line2/LineMaterial**
+  fat line rebuilt each frame up to `state.phi` (revealed progressively).
+- Uniform **B** = 3×3 grid of faint vertical `ArrowHelper`s + dashed axis; from the
+  top they foreshorten to faint marks, from the side they read as vertical field arrows
+  (kept faint, small cones, so head-on cones don't read as solid polygons).
+- Framing: TOP `rad 9.0, ty 0.8`; SIDE `rad 11.5, ty 2.3` (the wider side rad keeps the
+  pitch arrow + `p` label inside the 9:16 visible width — they were clipped at 9.8).
+
+## Build & render
+- `node build.mjs` → self-contained offline `dist/index.html` (Three.js + logo inlined).
+- Render: no local puppeteer — borrow it from `../AcadXL-ScrewGauge-3D`
+  (`RHEO_DIR=… node render.mjs` from there) → `dist/reel.webm`.
+- **Slow-motion guard:** the screencast webm is tagged at ~45 s PTS for a ~29.7 s real
+  capture. The skill's `render-mp4.sh` CFR-intermediate guard *under-corrected* here
+  (gave 36 s), so transcode straight from the webm:
+  `setpts=(captured/webm_last_pts)*PTS, fps=30, …` → exact 29.7 s realtime. Always
+  ffprobe the final file.
+
+## 2026-06-25 — v3 (Mohit reel feedback)
+- **Pentagon at centre removed.** It was the B-field `ArrowHelper` at grid (0,0): its
+  5-sided cone, seen straight down the field in the top beat, read as a pentagon. Fix =
+  skip the centre arrow + replace ALL field arrows with a custom `fieldArrow()` (thin
+  cylinder shaft + 20-sided `ConeGeometry` head) → round arrowheads, no polygon from any
+  angle. Field opacity raised 0.16→0.32; central axis line recoloured to the field cyan.
+- **One full camera orbit during the helix.** After the top→side tilt, a single linear
+  `tween(6000)` sweeps `CAM.az` a full −2π while `state.phi` advances exactly 2π — so the
+  camera orbits once, synced to one particle revolution, then `CAM.az` is normalised back
+  to the side view to mark the pitch. Phi budget retimed: tilt now 2π→4π (one turn),
+  orbit 4π→6π (one turn), pitch settle 6π→PHI_MAX.
+- Re-rendered: captured 40.4 s, webm last-pts 48.12 → setpts factor 0.8396; final
+  `AcadXL-Helix3D.mp4` = 1080×1920, **40.40 s** (video+audio+container all match).
+
+## 2026-06-25 — render-pipeline trap (cost several wrong mp4s)
+**The "borrow puppeteer from ScrewGauge" technique silently broke.** ScrewGauge's
+`render.mjs` was edited since the original build — it now loads its OWN `dist/index.html`
+(the screw gauge) and writes `dist/lesson.webm`, ignoring `RHEO_DIR` for the URL. So
+`cd ScrewGauge && RHEO_DIR=Helix node render.mjs` rendered the **screw gauge**, not the
+helix, and left `Helix/dist/reel.webm` as a STALE original-session file. Transcoding that
+stale webm produced mp4s with the OLD helix content (pentagon, old field, no orbit) even
+though src + dist were correct. Symptom: frame-0 extract showed *"Meet the screw gauge."*
+**Fix / correct recipe:** run HELIX's OWN `render.mjs` (it uses `DIR=RHEO_DIR` for both the
+URL and the `reel.webm` output) but from a folder where puppeteer resolves:
+`cp render.mjs ../AcadXL-ScrewGauge-3D/helix-render.mjs && cd ../AcadXL-ScrewGauge-3D &&
+RHEO_DIR=~/Downloads/AcadXL-Helix-3D node helix-render.mjs`. ALWAYS verify by extracting
+frame 0 of the actual webm/mp4 and eyeballing it BEFORE declaring done — `rm dist/reel.webm`
+first so a stale file can't masquerade as a fresh render. v3 reel = 38.4 s.
+
+## 2026-06-25 — tilted-axis orbit (Mohit: vertical-B spin "not a good effect")
+The orbit beat orbited the camera about vertical B (az sweep at fixed el) — that's spinning
+the helix on its own axis, reads flat. Replaced with an orbit about a TILTED axis: a new
+`camFree` flag pauses `setCam()` so the beat sets `camera.position/up` directly. Orbit axis
+`orbAxis = (sin β, cos β, 0)`, β≈0.46 (~26° off +y); the camera offset is rotated about it
+via `applyAxisAngle` for one full turn (synced to one particle rev), with `camera.up = orbAxis`
+so B visibly tips on screen. Short eased roll-in (up: vertical→orbAxis) and roll-out
+(orbAxis→vertical) bracket the orbit so `setCam()` resumes with no roll snap. Reel ≈ 39.7 s.
+
+## node
+`node` lives at `~/.local/node-current/bin/node` (not on the non-interactive PATH —
+`export PATH="$HOME/.local/node-current/bin:$PATH"` first). `node_modules` is symlinked
+to `../AcadXL-Solenoid-3D/node_modules` (three + esbuild).
+
+## 2026-06-24 — v2 (Mohit feedback)
+- **Top-view circle now closes on itself.** The top beat traces a FLAT circle: a live
+  `pitchCur` starts at 0, so straight down the end meets the start. As the camera tilts
+  it MORPHS into the helix — `tween(pitchCur: 0→PITCH)` runs inside the tilt `Promise.all`
+  (smooth, no hard cut). `yOf`/`posOf` read `pitchCur` (not the const).
+- **Pitch reduced** `PITCH 1.55 → 0.95` (tighter coils).
+- **Velocity components shown** — `velLabel()` + a `velGrp` of three `ArrowHelper`s on the
+  particle: `v⊥` (across B, drives the circle, shown from the top beat), `v∥` (along B, the
+  drift — its length grows with `pitchCur` so it appears as the helix forms), and the
+  resultant `v`. Toggled by the `vel{perp,para,tot}` flags per beat; `updateVel()` in
+  `applyState`. Subscripts ⊥/∥ drawn in Arial (no tofu).
+- Side camera now `az = 0` (look along −Z) + `PHI_MAX` ends at `φ ≡ π/2`, so at rest `v∥`
+  is vertical and `v⊥` horizontal → a clean right-triangle decomposition; pitch bracket
+  moved to the RIGHT (`px = +1.95`) so it doesn't collide with the left-pointing `v⊥`.
+  `SIDE = {az:0, el:0.14, rad:12, ty:1.5}`. Final reel ≈ 32.4 s.
+- Interactive sim HTML chrome deliberately left as-is ("html is poor, work on it later").
+
+## 2026-06-26 — interactive UI polish (the "work on it later" chrome)
+Turned the looping demo into a real playground. The reel (`__playReel`/`AcadXL-Helix3D.mp4`)
+is untouched — all new code is gated `if (!lessonActive)` and `enterCap()` resets every
+interactive override (`Rlive=R`, `chiral=1`, charge glyph/colour, field visible) so a capture
+always renders the tuned reel geometry.
+
+- **Draggable glass control panel** (`#panel`) — grip-header drag (pointer-capture, free-roams
+  the page), minimise-to-pill via `#pmin`. Hidden during capture (`body.cap #panel`).
+- **Live physics sliders**: Field `B` (0.5–3 T), Speed `v` (0.5–3 ×10⁶ m/s), Angle `θ` (15–85°),
+  and a `+q / −q` segmented toggle. `recompute()` uses a proton-like m,q so the readouts are
+  honest: `r=mv⊥/qB`, `T=2πm/qB`, `p=v∥T` shown in mm / ns / mm (default 1 T, 2×10⁶, 75° ⇒
+  20.2 mm, 65.6 ns, 34.0 mm). World units = `SC·metres`, `SC=60` (tuned so default r≈1.2 world).
+  `R`/`pitch` are now LIVE: `Rlive` + `pitchCur` drive `posOf`; the ratio `p/r=2π cotθ` is
+  physically honest, so θ visibly stretches/tightens the coil.
+- **Charge sign** flips `chiral` → mirrors the helix handedness in `posOf` (`chiral·R sinφ`),
+  swaps the `+`/`−` sprite, and recolours the particle+glow (orange→`chargeNeg` cyan-blue).
+- **Play/Pause** (`playing` flag gates the idle `phi` advance), **Replay** (phi→0, resumes),
+  and **v⊥ / v∥ / field** checkboxes. Interactive `updateVel()` branch draws an honest
+  right-triangle decomposition whose arm lengths are set by θ only (`VLEN·sinθ`, `VLEN·cosθ`).
+- Default interactive camera set explicitly (idle uses OrbitControls): `pos(8.5,6.5,10.5)`,
+  `target(0,2.6,0)` frames ~2.6 turns; `TURNS_I=2.6`.
+
+## 2026-06-26 — three scenarios (B only / E∥B / E⊥B) + turn count
+Added a **scenario selector** (`mode` = `helix` | `epar` | `ecross`) at the top of the panel;
+rows show/hide per mode via `#panel[data-mode]` / `[data-rest]` CSS. `posOf()` branches by mode;
+`recompute()` fills a per-mode `geom` + the dynamic `#readout`. `fitCamera()` samples the path's
+bbox and frames it (3/4 view for helix/epar, face-on for ecross). The reel is untouched —
+`enterCap()` forces `mode='helix'`, resets `Rlive/chiral`, and hides the new field groups.
+
+- **Turns**: `TURNS_I = {helix:5, epar:3, ecross:3}` (was a single 2.6 — Mohit: "very few").
+  Field arrows lengthened to 11 to span the taller helix; idle step 0.018→0.024.
+- **helix (B only)** — unchanged constant-pitch helix; readouts r, T, p.
+- **E ∥ B** — circle in xz, v∥ uniformly accelerates → helix with **growing pitch**. SI-honest:
+  `y = SC·(v∥·t + ½·a·t²)`, `a=qE/m`, `t=φ/ω`. Warm `eParGrp` E-arrows beside the B arrows.
+  Readout r, T, **Δv∥/turn = 2πE/B**. E range small (0.02–0.25 ×10⁶ V/m) so it stays framable.
+- **E ⊥ B** — B into the page (`crossGrp` = ⊗ canvas-sprite grid, no glyph/tofu) + vertical E
+  arrows; motion in the xy-plane. Trochoid `x=r₀φ+b·sinφ`, `y=chiral·(−b(1−cosφ))`,
+  `r₀=v_d/ω`, `b=(v₀−v_d)/ω`, `v_d=E/B`. **From rest** (v₀=0 ⇒ b=−r₀) → cycloid with cusps;
+  uncheck it to reveal the **v₀ slider**: v₀<v_d curtate, =v_d straight drift, >v_d **prolate
+  (loops)**. Charge sign mirrors the humps (−q humps the other way); drift is charge-independent.
+  Readout v_d=E/B, T, path-type.
+- Verified all four shapes in-browser (driven frames): growing-pitch helix, cusped cycloid,
+  prolate loops, −q mirror; helix regression clean; no console errors.
+
+## 2026-06-26 — bigger diagrams, more loops, more features
+- **More loops**: `TURNS_I = {helix:7, epar:4, ecross:4}`.
+- **Bigger**: `fitCamera()` margin tightened (1.08×, +1.2) so the path fills the frame, plus a
+  horizontal **pan** (−14% of visible width along screen-right = −(dir×up)) so it sits LEFT of the
+  panel. Trail width 5→6.5, charge sphere 0.135→0.17, glow 0.95→1.25, sign sprites bigger.
+- **Pace slider** (`params.pace`, 0.25–3×) scales the idle `phi` step.
+- **⤢ Fit button** re-runs `fitCamera()` (recover after orbit/zoom).
+- **Full-path toggle** (`showFull` → `applyFull()`): draws the entire curve at once + pauses;
+  `setMode()` re-applies it. Idle loop skips advancing when `showFull`.
+- **Total-velocity arrow** ("v" toggle, `vel.tot`): in crossed fields it's the only velocity shown,
+  drawn from a numeric tangent `velAt(φ)=posOf(φ+ε)−posOf(φ−ε)`; in helix/epar it's the resultant.
+  **Fix (Mohit):** in the cycloid the speed is variable, so the arrow LENGTH must vary too — it was
+  fixed at 1.5. Now `len = min(2.6, |dpos/dφ|/r₀ · 0.95)` where `|dpos/dφ| = |velAt|/2ε` and `r₀`
+  (=v_d/ω world) is the drift scale. Gives 0 at the cusps, ~2·v_d (len≈1.9) at the arch tops,
+  scale-independent of E/B. Verified: 0 / 1.34 / 1.9 / 1.34 / 0 over one arch.
+
+### QA gotcha — backgrounded tab freezes rAF
+Claude-in-Chrome drives a **background** tab, where the browser throttles
+`requestAnimationFrame` to zero — so `state.phi` advances exactly one frame then "freezes" and
+the trail looks missing. The sim is fine; it only animates in a focused tab. To QA the path in
+a bg tab, drive a frame manually (temp `window.__hx.step(phi)` calling `applyState()` +
+`renderer.render()`), screenshot, then remove the hook before the final build. Verified: coil
+renders cleanly, B↑ halves r/T/p, −q mirrors handedness + turns blue, no console errors.
+
+## 2026-06-24 — ownership moved to the interactive session + audio-tail fix
+First built via the Telegram bridge; ownership was then moved to the interactive Claude
+session. The bridge was stopped cleanly (`launchctl bootout gui/501/com.acadxl.telegram-bridge`,
+reversible via `launchctl bootstrap`) to avoid a two-driver race on these files.
+Source reviewed (physics + beats correct) and re-rendered clean (NO_CONSOLE_ERRORS).
+
+Final render note: `render-mp4.sh`'s setpts guard DID land the **video stream** at realtime
+(889 frames @ 30 fps = 29.63 s ✓), but `-shortest` left a ~5.6 s **silent-audio tail**, so the
+container probed 35.2 s (frozen tail on the outro). Fix = remux keeping the corrected video and
+a length-matched silent track: `ffmpeg -i in.mp4 -f lavfi -i anullsrc=… -map 0:v -map 1:a
+-c:v copy -c:a aac -t 29.64 …`. Always ffprobe BOTH the video-stream and format durations; if
+format >> stream, trim the audio tail. Final = `AcadXL-Helix3D.mp4`, 29.64 s.

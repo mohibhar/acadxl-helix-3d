@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>AcadXL · Helical path in a uniform magnetic field</title>
+<style>
+  :root{
+    --ink:#EAF2FF; --dim:#9DB0D6; --panel:rgba(16,22,44,.74); --line:rgba(255,255,255,.10);
+    --field:#36E0FF;   /* uniform B field            */
+    --charge:#FFB02E;  /* the charged particle +q    */
+    --trail:#FFD24A;   /* its helical path           */
+    --perp:#7CF2B0;    /* v across B  (circle)        */
+    --para:#9D8CFF;    /* v along  B  (drift)         */
+    --acc:#FF7A1A;     /* AcadXL orange (header)      */
+  }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;overflow:hidden;background:#04060f;color:var(--ink);
+    font-family:-apple-system,Helvetica,Arial,sans-serif;touch-action:none}
+  #stage{position:fixed;inset:0;overflow:hidden;
+    background:radial-gradient(125% 100% at 50% 12%,#15203f 0%,#0b1227 44%,#06091a 74%,#04060f 100%)}
+  #c{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+
+  /* brand lock-up (full white wordmark + triangles + tagline, one image) */
+  #brand{position:absolute;top:14px;left:20px;z-index:6}
+  #brand img{height:60px;display:block}
+
+  #hint{position:absolute;left:18px;bottom:16px;z-index:6;font-size:11px;color:var(--dim);
+    background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:7px 11px}
+  .key{color:var(--ink);font-weight:600}
+
+  /* faint full-logo watermark — shown in the sim AND the reel */
+  #wmImg{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+    width:72%;max-width:560px;opacity:.06;pointer-events:none;z-index:1}
+
+  /* ===================== interactive control panel ===================== */
+  #panel{position:absolute;top:16px;right:16px;z-index:7;width:268px;
+    background:var(--panel);border:1px solid var(--line);border-radius:16px;
+    backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    box-shadow:0 18px 50px rgba(0,0,0,.5);color:var(--ink);
+    font-size:13px;user-select:none;-webkit-user-select:none;overflow:hidden}
+  #phead{display:flex;align-items:center;gap:8px;padding:10px 12px;cursor:grab;
+    background:linear-gradient(180deg,rgba(54,224,255,.10),transparent);
+    border-bottom:1px solid var(--line);touch-action:none}
+  #phead.drag{cursor:grabbing}
+  #phead .grip{color:var(--field);font-size:15px;letter-spacing:-2px;opacity:.85}
+  #phead .ptitle{font-weight:700;font-size:13px;letter-spacing:.4px;flex:1}
+  #pmin{all:unset;cursor:pointer;width:22px;height:22px;line-height:20px;text-align:center;
+    border-radius:7px;color:var(--dim);font-size:18px;font-weight:700}
+  #pmin:hover{background:rgba(255,255,255,.08);color:var(--ink)}
+  #pbody{padding:12px 13px 13px;display:flex;flex-direction:column;gap:11px}
+  #panel.min #pbody{display:none}
+  #panel.min{width:auto}
+  #panel.min #phead{border-bottom:none}
+
+  .row{display:grid;grid-template-columns:46px 1fr 70px;align-items:center;gap:7px}
+  .row label{color:var(--dim);font-size:12px}
+  .row label b{color:var(--ink);font-style:italic;font-weight:700}
+  .row .val{font-size:11px;color:var(--ink);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;min-width:0;height:4px;border-radius:3px;
+    background:linear-gradient(90deg,var(--field),#1a6f80);outline:none;cursor:pointer}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;border-radius:50%;
+    background:#fff;border:2px solid var(--field);box-shadow:0 1px 5px rgba(0,0,0,.5);cursor:pointer}
+
+  .seg{display:flex;gap:0;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+  .seg button{all:unset;flex:1;text-align:center;padding:6px 0;font-size:12.5px;font-weight:700;
+    color:var(--dim);cursor:pointer;transition:.15s}
+  .seg button#sgPos.on{background:rgba(255,176,46,.22);color:var(--charge)}
+  .seg button#sgNeg.on{background:rgba(90,200,255,.22);color:#5AC8FF}
+  .seg.modes button{font-size:11.5px;letter-spacing:.2px}
+  .seg.modes button.on{background:rgba(54,224,255,.20);color:var(--field)}
+
+  /* per-scenario row visibility (driven by #panel[data-mode] / [data-rest]) */
+  .row.m-vth,.row.m-e,.row.m-rest,.row.m-vinit{display:none}
+  #panel[data-mode="helix"] .row.m-vth{display:grid}
+  #panel[data-mode="epar"]  .row.m-vth{display:grid}
+  #panel[data-mode="epar"]  .row.m-e{display:grid}
+  #panel[data-mode="ecross"] .row.m-e{display:grid}
+  #panel[data-mode="ecross"] .row.m-rest{display:grid}
+  #panel[data-mode="ecross"][data-rest="0"] .row.m-vinit{display:grid}
+  #panel[data-mode="ecross"] label.m-vth{display:none}   /* no v⊥/v∥ split in crossed fields */
+  .restlab{grid-column:2 / span 2;display:flex;align-items:center;gap:6px;color:var(--ink);font-size:12px;cursor:pointer}
+
+  .readout{background:rgba(0,0,0,.26);border:1px solid var(--line);border-radius:11px;
+    padding:9px 11px;display:flex;flex-direction:column;gap:5px;font-size:13px}
+  .readout div{display:flex;justify-content:space-between;color:var(--dim)}
+  .readout i{font-style:italic;color:var(--ink)}
+  .readout div span:first-child{color:var(--dim)}
+  .readout div span:last-child{color:var(--trail);font-weight:700;font-variant-numeric:tabular-nums}
+
+  .btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .btns.three{grid-template-columns:1fr 1fr 1fr}
+  .btns button{all:unset;text-align:center;padding:8px 0;border-radius:9px;font-size:12.5px;font-weight:700;
+    cursor:pointer;border:1px solid var(--line);color:var(--ink);background:rgba(255,255,255,.05);transition:.15s}
+  .btns button:hover{background:rgba(54,224,255,.16);border-color:var(--field)}
+
+  .toggles{display:flex;flex-wrap:wrap;gap:6px 12px}
+  .toggles label{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--dim);cursor:pointer}
+  .toggles input{accent-color:var(--field);cursor:pointer}
+  .pfoot{font-size:10.5px;color:var(--dim);text-align:center;opacity:.8}
+
+  @media (max-width:540px){ #panel{width:232px;top:auto;bottom:14px;right:12px} }
+
+  /* ===================== REEL (capture) overlays — only in body.cap ===================== */
+  .reelonly,.rcard{display:none}
+  body.cap{touch-action:none}
+  body.cap #brand,body.cap #hint,body.cap #panel{display:none!important}
+  body.cap .reelonly{display:block}
+  body.cap .rcard{display:block}
+
+  #safeTop,#safeBot{position:absolute;left:0;right:0;z-index:8;pointer-events:none}
+  #safeTop{top:0;height:14%;background:linear-gradient(180deg,rgba(4,6,15,.85),transparent)}
+  #safeBot{bottom:0;height:20%;background:linear-gradient(0deg,rgba(4,6,15,.92),transparent)}
+
+  /* Instagram-reel safe zone */
+  #rheader{position:absolute;top:10.5%;left:0;right:0;text-align:center;z-index:9;padding:0 6%;
+    font-size:34px;font-weight:800;letter-spacing:.2px;color:var(--acc);line-height:1.18;
+    text-shadow:0 2px 16px rgba(0,0,0,.78);opacity:0;transition:opacity .5s}
+  #rheader.show{opacity:1}
+  #rcap{position:absolute;bottom:14.5%;left:0;right:0;text-align:center;z-index:9;padding:0 7%;
+    font-size:39px;font-weight:700;color:#fff;line-height:1.3;
+    text-shadow:0 2px 16px rgba(0,0,0,.92);opacity:0;transition:opacity .45s}
+  #rcap.show{opacity:1}
+  #rcap b.perp{color:var(--perp)} #rcap b.para{color:var(--para)} #rcap b.tr{color:var(--trail)}
+
+  #coverBg{position:absolute;inset:0;z-index:10;opacity:0;transition:opacity .5s;pointer-events:none;
+    background:radial-gradient(125% 100% at 50% 12%,#15203f 0%,#0b1227 46%,#06091a 78%,#04060f 100%)}
+  #coverBg.show{opacity:1}
+  #outro{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(.96);z-index:12;
+    width:74%;max-width:560px;opacity:0;transition:opacity .6s,transform .6s;pointer-events:none}
+  #outro.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+  #outro img{width:100%;display:block}
+
+  .rcard{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(.96);z-index:11;
+    width:92%;max-width:720px;text-align:center;opacity:0;transition:opacity .5s,transform .5s;
+    background:rgba(12,18,38,.88);border:1px solid var(--line);border-radius:26px;padding:42px 32px;
+    backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 24px 70px rgba(0,0,0,.6)}
+  .rcard.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+  .rcard .big{font-size:46px;font-weight:800;line-height:1.18;color:#fff}
+  .rcard .sub{font-size:25px;color:var(--dim);margin-top:18px;line-height:1.4}
+  .rcard .sub b.perp{color:var(--perp)} .rcard .sub b.para{color:var(--para)}
+  .rcard .hd{font-size:22px;letter-spacing:2.5px;text-transform:uppercase;color:var(--field);font-weight:800;margin-bottom:18px}
+  .rcard .eqL{font-size:31px;font-family:"Cambria Math",Georgia,serif;margin:20px 0;color:#fff;
+    opacity:.18;transition:opacity .5s}
+  .rcard .eqL.on{opacity:1}
+  .rcard .eqL small{font-size:.52em;color:var(--dim);display:block;margin-top:7px;font-family:-apple-system,Helvetica,Arial}
+  .frac{display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;margin:0 5px}
+  .frac .nu{border-bottom:1.5px solid #fff;padding:0 8px 2px}
+  .frac .de{padding:2px 8px 0}
+  sup,sub{font-size:.66em}
+  .rcard .eqL i{font-style:italic}
+  .rcard .eqL .perp{color:var(--perp)} .rcard .eqL .para{color:var(--para)} .rcard .eqL .tr{color:var(--trail)}
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+
+  <div id="brand"><img id="brandImg" alt="AcadXl — Education with Discipline"></div>
+
+  <!-- interactive control panel (hidden during reel capture) -->
+  <div id="panel" data-mode="helix" data-rest="1">
+    <div id="phead"><span class="grip">⠿</span><span class="ptitle">Charge in a field</span><button id="pmin" title="minimise">–</button></div>
+    <div id="pbody">
+      <div class="seg modes" id="modeSeg">
+        <button id="mHelix" class="on">B&nbsp;only</button><button id="mEpar">E&#8741;B</button><button id="mEcross">E&#8869;B</button>
+      </div>
+      <div class="row"><label>Field&nbsp;<b>B</b></label><input type="range" id="sB" min="0.5" max="3" step="0.1" value="1"><span class="val" id="vB">1.0&nbsp;T</span></div>
+      <div class="row m-vth"><label>Speed&nbsp;<b>v</b></label><input type="range" id="sV" min="0.5" max="3" step="0.1" value="2"><span class="val" id="vV">2.0×10⁶</span></div>
+      <div class="row m-vth"><label>Angle&nbsp;<b>θ</b></label><input type="range" id="sTh" min="15" max="85" step="1" value="75"><span class="val" id="vTh">75°</span></div>
+      <div class="row m-e"><label>Field&nbsp;<b>E</b></label><input type="range" id="sE" min="0.02" max="0.25" step="0.01" value="0.06"><span class="val" id="vE">0.06×10⁶</span></div>
+      <div class="row m-rest"><label>Start</label><label class="restlab"><input type="checkbox" id="tRest" checked> from rest</label></div>
+      <div class="row m-vinit"><label>Speed&nbsp;<b>v₀</b></label><input type="range" id="sV0" min="0" max="4" step="0.1" value="0"><span class="val" id="vV0">0.0×10⁶</span></div>
+      <div class="row"><label>Charge</label><div class="seg" style="grid-column:2 / span 2"><button id="sgPos" class="on">+q</button><button id="sgNeg">−q</button></div></div>
+      <div class="row"><label>Pace</label><input type="range" id="sPace" min="0.25" max="3" step="0.05" value="1"><span class="val" id="vPace">1.00×</span></div>
+      <div class="readout" id="readout"></div>
+      <div class="btns three"><button id="bPlay">⏸&nbsp;Pause</button><button id="bReplay">↺&nbsp;Replay</button><button id="bFit">⤢&nbsp;Fit</button></div>
+      <div class="toggles">
+        <label class="m-vth"><input type="checkbox" id="tPerp" checked> v⊥</label>
+        <label class="m-vth"><input type="checkbox" id="tPara" checked> v∥</label>
+        <label><input type="checkbox" id="tTot"> v</label>
+        <label><input type="checkbox" id="tField" checked> field</label>
+        <label><input type="checkbox" id="tFull"> full path</label>
+      </div>
+      <div class="pfoot">drag scene to orbit · scroll / pinch to zoom · ⤢ Fit re-centres</div>
+    </div>
+  </div>
+
+  <!-- faint full-logo watermark — shown in the sim AND the reel -->
+  <img id="wmImg" alt="">
+
+  <!-- ===================== REEL overlays (shown only while capturing, body.cap) ===================== -->
+  <div id="safeTop" class="reelonly"></div>
+  <div id="safeBot" class="reelonly"></div>
+  <div id="coverBg" class="reelonly"></div>
+  <div id="outro" class="reelonly"><img id="outroImg" alt="AcadXl — Education with Discipline"></div>
+  <div id="rheader" class="reelonly"></div>
+  <div id="rcap" class="reelonly"></div>
+
+  <!-- title card -->
+  <div id="titleCard" class="rcard">
+    <div class="big">Helical path of a charge<br>in a uniform magnetic&nbsp;field</div>
+    <div class="sub">velocity splits into a part <b class="para">along&nbsp;B</b> and a part <b class="perp">across&nbsp;B</b></div>
+  </div>
+
+  <!-- result card -->
+  <div id="resultCard" class="rcard">
+    <div class="hd">Radius &amp; pitch of the helix</div>
+    <div class="eqL"><i>v</i><sub class="perp">⊥</sub> = <i>v</i>&thinsp;sin&thinsp;θ &nbsp;→&nbsp; circle &nbsp;&nbsp;·&nbsp;&nbsp;
+      <i>v</i><sub class="para">∥</sub> = <i>v</i>&thinsp;cos&thinsp;θ &nbsp;→&nbsp; drift
+      <small>θ is the angle between v and B</small></div>
+    <div class="eqL"><span class="tr">radius</span>&nbsp;&nbsp;<i>r</i> =
+      <span class="frac"><span class="nu"><i>m&thinsp;v</i><sub class="perp">⊥</sub></span><span class="de"><i>q&thinsp;B</i></span></span>
+      <small>set by the across-B speed only</small></div>
+    <div class="eqL">period&nbsp;&nbsp;<i>T</i> =
+      <span class="frac"><span class="nu">2π<i>m</i></span><span class="de"><i>q&thinsp;B</i></span></span>
+      <small>same for every turn — independent of speed</small></div>
+    <div class="eqL"><span class="tr">pitch</span>&nbsp;&nbsp;<i>p</i> = <i>v</i><sub class="para">∥</sub>&thinsp;<i>T</i> =
+      <span class="frac"><span class="nu">2π<i>m&thinsp;v</i><sub class="para">∥</sub></span><span class="de"><i>q&thinsp;B</i></span></span>
+      <small>the distance gained along B in one turn</small></div>
+  </div>
+</div>
+
+<script>/*__BUNDLE__*/</script>
+</body>
+</html>
