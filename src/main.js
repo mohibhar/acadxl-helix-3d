@@ -549,12 +549,16 @@ function animate() {
 }
 onResize(); animate();
 // small QA handle (harmless; reel doesn't depend on it) — drive a frame in a throttled/bg tab
-window.__hx = { step(p){ if(p!=null) state.phi = p; applyState(); renderer.render(scene, camera); },
+window.__hx = { step(p){ if(p!=null) state.phi = p; if(!lessonActive) controls.update(); applyState(); renderer.render(scene, camera); },
   get phi(){ return state.phi; }, posOf, freeLen: () => freePts.length,
   tipScreen(k){ const t = {B:tipB,E:tipE,v:tipV0}[k]; if(!t.visible) return null;
     const v = t.getWorldPosition(new THREE.Vector3()).project(camera);
     const r = renderer.domElement.getBoundingClientRect();
-    return [ (v.x*0.5+0.5)*r.width + r.left, (-v.y*0.5+0.5)*r.height + r.top ]; } };
+    return [ (v.x*0.5+0.5)*r.width + r.left, (-v.y*0.5+0.5)*r.height + r.top ]; },
+  originScreen(){ const v = new THREE.Vector3(0,0,0).project(camera);
+    const r = renderer.domElement.getBoundingClientRect();
+    return [ (v.x*0.5+0.5)*r.width + r.left, (-v.y*0.5+0.5)*r.height + r.top ]; },
+  target(){ return controls.target.toArray(); } };
 
 // ===================== DIRECT VECTOR MANIPULATION =====================
 // In Free 3D, grab a vector's arrowhead (mouse or finger) and drag: the direction follows the
@@ -827,10 +831,11 @@ function fitCamera() {
     : new THREE.Vector3(0.6, 0.4, 0.8).normalize();
   camera.up.set(0, 1, 0);
   // pan: shift target + camera along screen-right so the path sits LEFT of the panel.
-  // screen-right = (center−camPos)×up = (−dir)×up, so use −(dir×up).
+  // screen-right = (center−camPos)×up = (−dir)×up, so use −(dir×up). When anchored we pan ZERO so
+  // the orbit pivot is the origin EXACTLY — orbiting/zooming then keeps the origin pinned in place.
   const right = new THREE.Vector3().crossVectors(dir, camera.up).normalize();
   const visW = 2 * dist * Math.tan(camera.fov * Math.PI / 360) * (innerWidth / innerHeight);
-  const pan = right.multiplyScalar(-visW * 0.14);
+  const pan = right.multiplyScalar(anchored ? 0 : -visW * 0.14);
   controls.target.copy(center).add(pan);
   camera.position.copy(center).add(pan).addScaledVector(dir, dist);
   controls.update();

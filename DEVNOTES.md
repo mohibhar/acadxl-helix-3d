@@ -7,6 +7,13 @@ so the point where the vectors emanate and the trajectory starts stays put on sc
 orbit/zoom pivot) as you randomize / stretch / spin. Toggling it (or randomize/reset/Fit) re-frames
 on the origin. Also added a small glowing **origin marker** (`originDot`) in `freeFieldGrp` so the
 anchor point is visible. Verified: origin stays centred across randomizes; no console errors.
+- **Fix (Mohit: "origin still not anchored"):** the panel-clearance pan (−14% visW) was also being
+  applied to `controls.target`, so the orbit PIVOT was origin+pan, not the origin — orbiting swung
+  the origin. Now `pan = anchored ? 0 : …`, so anchored `controls.target = (0,0,0)` exactly and
+  OrbitControls' per-frame `lookAt(target)` keeps the origin pinned at screen-centre through orbit
+  AND zoom. Verified with a driven orbit (forced `controls.update()` to beat the bg-tab rAF throttle):
+  origin moved **0 px**. NB: measuring orbit in a backgrounded tab needs `controls.update()` driven
+  manually (added to `__hx.step`) or the camera reads stale.
 
 ## 2026-06-27 — Free mode: fix "nothing visible" + drag-to-manipulate vectors (Mohit)
 Two issues from Mohit's screenshot/feedback:
