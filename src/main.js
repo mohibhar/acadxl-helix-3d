@@ -43,7 +43,7 @@ const TURNS_I = { helix: 7, epar: 4, ecross: 4, free: 6 };
 // (so "opposite direction" = a 180° angle). syncVec() derives the xyz components the integrator uses.
 const params = { B: 1.0, v: 2.0, thetaDeg: 75, sign: 1, E: 1.0, v0: 0.0, fromRest: true, pace: 1.0,
   Bx: 0, By: 1, Bz: 0, Ex: 0, Ey: 0, Ez: 0, vx: 1.4, vy: 0.6, vz: 0,
-  Bmag: 1, Bth: 0, Baz: 0, Emag: 0, Eth: 90, Eaz: 0, vmag: 1.5, vth: 70, vaz: 90, autofit: false };
+  Bmag: 1, Bth: 0, Baz: 0, Emag: 0, Eth: 90, Eaz: 0, vmag: 1.5, vth: 70, vaz: 90, autofit: false, anchor: false };
 const FREE_DEF = { Bmag: 1, Bth: 0, Baz: 0, Emag: 0, Eth: 90, Eaz: 0, vmag: 1.5, vth: 70, vaz: 90 };
 const FREE_MAX = { B: 3, E: 0.3, v: 3 };                    // magnitude slider maxima
 const spin = { B: false, E: false, v: false };             // per-vector auto-rotate flags
@@ -303,6 +303,10 @@ function mkTip() {
   m.visible = false; freeFieldGrp.add(m); return m;
 }
 const tipB = mkTip(), tipE = mkTip(), tipV0 = mkTip();
+// a small marker at the world origin — where the vectors emanate and the path begins
+const originDot = new THREE.Mesh(new THREE.SphereGeometry(0.13, 20, 20),
+  new THREE.MeshStandardMaterial({ color: 0xEAF2FF, emissive: 0xEAF2FF, emissiveIntensity: 0.7, metalness: 0.2, roughness: 0.4 }));
+originDot.position.set(0, 0, 0); freeFieldGrp.add(originDot);
 // per-vector arrow geometry: base length 0.8 + magnitude·wpu, capped at maxLen; keep the
 // inverse handy so a dragged tip maps screen distance → magnitude. max = slider maximum.
 const ARRMAP = {
@@ -811,9 +815,13 @@ function applyFields() {
 function fitCamera() {
   const N = 160, mn = new THREE.Vector3(1e9, 1e9, 1e9), mx = new THREE.Vector3(-1e9, -1e9, -1e9);
   const top = phiMax();
-  for (let i = 0; i <= N; i++) { const p = posOf(top * i / N); mn.min(p); mx.max(p); }
-  const center = mn.clone().add(mx).multiplyScalar(0.5);
-  const size = Math.max(mx.x - mn.x, mx.y - mn.y, mx.z - mn.z, 2.5);
+  let maxR = 2.5;
+  for (let i = 0; i <= N; i++) { const p = posOf(top * i / N); mn.min(p); mx.max(p); maxR = Math.max(maxR, p.length()); }
+  // anchored: keep the world origin (where the vectors live) at the pivot, frame a sphere about it,
+  // so the origin stays put on screen as the path is randomized / stretched. Else frame the bbox.
+  const anchored = mode === 'free' && params.anchor;
+  const center = anchored ? new THREE.Vector3(0, 0, 0) : mn.clone().add(mx).multiplyScalar(0.5);
+  const size = anchored ? 2 * maxR : Math.max(mx.x - mn.x, mx.y - mn.y, mx.z - mn.z, 2.5);
   const dist = (size * 0.5) / Math.tan(camera.fov * Math.PI / 360) * 1.08 + 1.2;  // tight → fills the frame
   const dir = (mode === 'ecross') ? new THREE.Vector3(0, 0, 1)
     : new THREE.Vector3(0.6, 0.4, 0.8).normalize();
@@ -953,6 +961,7 @@ function resetFree() {
   if ($$('bRand'))   $$('bRand').addEventListener('click', randomizeAll);
   if ($$('bResetF')) $$('bResetF').addEventListener('click', resetFree);
   if ($$('tAutofit')) $$('tAutofit').addEventListener('change', e => { params.autofit = e.target.checked; });
+  if ($$('tAnchor')) $$('tAnchor').addEventListener('change', e => { params.anchor = e.target.checked; if (mode === 'free') fitCamera(); });
   $$('sE').addEventListener('input', e => { params.E = +e.target.value; $$('vE').innerHTML = params.E.toFixed(2) + '×10⁶'; recompute(); });
   $$('sV0').addEventListener('input', e => { params.v0 = +e.target.value; $$('vV0').innerHTML = params.v0.toFixed(1) + '×10⁶'; recompute(); });
   $$('tRest').addEventListener('change', e => {

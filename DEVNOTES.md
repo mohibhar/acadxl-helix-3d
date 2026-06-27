@@ -1,5 +1,13 @@
 # AcadXL-Helix-3D — dev notes
 
+## 2026-06-27 — Free mode: "anchor origin" option (Mohit)
+Added an **anchor origin** toggle (`params.anchor`, `#tAnchor`, free-mode toggles). When on,
+`fitCamera()` frames a sphere about the **world origin (0,0,0)** instead of the path's bbox centre —
+so the point where the vectors emanate and the trajectory starts stays put on screen (and is the
+orbit/zoom pivot) as you randomize / stretch / spin. Toggling it (or randomize/reset/Fit) re-frames
+on the origin. Also added a small glowing **origin marker** (`originDot`) in `freeFieldGrp` so the
+anchor point is visible. Verified: origin stays centred across randomizes; no console errors.
+
 ## 2026-06-27 — Free mode: fix "nothing visible" + drag-to-manipulate vectors (Mohit)
 Two issues from Mohit's screenshot/feedback:
 **(1) Empty scene after some randomizations.** A drift-dominated combo integrated a helix that
