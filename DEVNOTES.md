@@ -1,5 +1,21 @@
 # AcadXL-Helix-3D — dev notes
 
+## 2026-06-27 — Free mode: dotted x/y/z axes + thicker lines everywhere (Mohit)
+- **Dotted reference axes** through the origin (`axesGrp`, shown in free mode): three thick DASHED
+  `Line2`s (`fatDashed()` = LineMaterial `dashed:true` + `dashSize/gapSize`, `computeLineDistances`)
+  along ±x/±y/±z (half-length 8), muted tints (x warm, y green, z blue) with x/y/z sprite labels.
+  Added an **axes** toggle (`#tAxes`, default on); `applyFields` sets `axesGrp.visible = axesOn &&
+  mode==='free'`; `enterCap` hides it (reel clean).
+- **Thicker lines:** the free-mode **vector arrows are now solid thick arrows** — `makeVecArrow()`
+  builds a cylinder shaft + cone head Group (`.setDirection/.setLength`, `.cone` for raycast),
+  replacing the old `ArrowHelper` whose 1-px `LineBasicMaterial` shaft ignored linewidth in WebGL.
+  Trail width 6.5→**9.5** (free) / 8.5 (other interactive); ghost 2.2→**3.6**. The **reel trail is
+  protected** — `enterCap` forces `trail.material.linewidth = 6.5`, `setMode` only bumps the
+  interactive value. The manipulator still grabs the tip handles + the new cone heads.
+- Verified via `__hx.diag()` (screenshot tool was throwing a protocol error this session):
+  axesVisible+dashed, 6 axis children, trailWidth 9.5, ghostWidth 3.6, arrB is a Group with a
+  raycastable cone; no JS errors.
+
 ## 2026-06-27 — Free mode: "anchor origin" option (Mohit)
 Added an **anchor origin** toggle (`params.anchor`, `#tAnchor`, free-mode toggles). When on,
 `fitCamera()` frames a sphere about the **world origin (0,0,0)** instead of the path's bbox centre —

@@ -170,6 +170,30 @@ function fatLine(points, color, width, opacity = 1) {
   const l = new Line2(geo, mat); l.computeLineDistances();
   return l;
 }
+// thick DOTTED/DASHED fat line (Line2 with screen-space width + world-space dashes)
+function fatDashed(points, color, width, dashSize, gapSize, opacity = 1) {
+  const geo = new LineGeometry();
+  geo.setPositions(points.flatMap(p => [p.x, p.y, p.z]));
+  const mat = new LineMaterial({ color, linewidth: width, transparent: true, opacity, dashed: true, dashSize, gapSize });
+  lineMats.push(mat);
+  const l = new Line2(geo, mat); l.computeLineDistances();
+  return l;
+}
+// a THICK solid vector arrow (cylinder shaft + cone head), built unit-length along +Y.
+// .setDirection(dir)/.setLength(len) drive it; .cone is the head (used for raycast picking).
+function makeVecArrow(hex, shaftR = 0.06) {
+  const grp = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 0.4,
+    metalness: 0.35, roughness: 0.38, transparent: true });
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(shaftR, shaftR, 1, 20), mat);
+  shaft.geometry.translate(0, 0.5, 0);                 // base at origin, tip at +1
+  const HEAD = 0.36, head = new THREE.Mesh(new THREE.ConeGeometry(shaftR * 2.7, HEAD, 24), mat);
+  head.geometry.translate(0, HEAD / 2, 0);
+  grp.add(shaft, head); grp.cone = head; grp.shaft = shaft; grp.mat = mat;
+  grp.setDirection = dir => grp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+  grp.setLength = len => { const sh = Math.max(0.001, len - HEAD); shaft.scale.set(1, sh, 1); head.position.set(0, sh, 0); };
+  return grp;
+}
 
 // ---------- uniform B field: clean vertical arrows on a grid (round cones, no pentagon) ----------
 const fieldGrp = new THREE.Group(); scene.add(fieldGrp);
@@ -288,11 +312,7 @@ const eCrossLabel = makeLabel('E', COL.efield, 0.7, true); eCrossLabel.position.
 // They point in the actual chosen directions and their length tracks the magnitude, so the
 // physics is read straight off the screen: B cyan, E warm, v₀ green. Hidden unless mode==='free'.
 const freeFieldGrp = new THREE.Group(); freeFieldGrp.visible = false; scene.add(freeFieldGrp);
-function mkVec(hex) {
-  const a = new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 0), 1, hex, 0.34, 0.2);
-  a.line.material.transparent = true; a.line.material.linewidth = 2;
-  a.cone.material.transparent = true; a.visible = false; freeFieldGrp.add(a); return a;
-}
+function mkVec(hex) { const a = makeVecArrow(hex, 0.06); a.visible = false; freeFieldGrp.add(a); return a; }
 const arrB = mkVec(COL.field), arrE = mkVec(COL.efield), arrV0 = mkVec(0x7CF2B0);
 const lblB = makeLabel('B', COL.field, 0.62), lblE = makeLabel('E', COL.efield, 0.62), lblV0 = velLabel('v', '0', 0x7CF2B0);
 [lblB, lblE, lblV0].forEach(s => { s.visible = false; freeFieldGrp.add(s); });
@@ -307,6 +327,18 @@ const tipB = mkTip(), tipE = mkTip(), tipV0 = mkTip();
 const originDot = new THREE.Mesh(new THREE.SphereGeometry(0.13, 20, 20),
   new THREE.MeshStandardMaterial({ color: 0xEAF2FF, emissive: 0xEAF2FF, emissiveIntensity: 0.7, metalness: 0.2, roughness: 0.4 }));
 originDot.position.set(0, 0, 0); freeFieldGrp.add(originDot);
+// dotted reference axes through the origin (shown in Free mode) — thick dashed Line2s + x/y/z labels
+const axesGrp = new THREE.Group(); axesGrp.visible = false; scene.add(axesGrp);
+let axesOn = true;
+const AXL = 8;                                            // half-length of each axis
+function addAxis(dir, hex, lab) {
+  const a = dir.clone().multiplyScalar(-AXL), b = dir.clone().multiplyScalar(AXL);
+  axesGrp.add(fatDashed([a, b], hex, 2.6, 0.16, 0.16, 0.65));
+  const L = makeLabel(lab, hex, 0.42, true); L.position.copy(dir.clone().multiplyScalar(AXL + 0.45)); axesGrp.add(L);
+}
+addAxis(new THREE.Vector3(1, 0, 0), 0xE08B8B, 'x');
+addAxis(new THREE.Vector3(0, 1, 0), 0x8BE0A8, 'y');
+addAxis(new THREE.Vector3(0, 0, 1), 0x8BA8E0, 'z');
 // per-vector arrow geometry: base length 0.8 + magnitude·wpu, capped at maxLen; keep the
 // inverse handy so a dragged tip maps screen distance → magnitude. max = slider maximum.
 const ARRMAP = {
@@ -322,7 +354,7 @@ function setFreeArrow(k) {
   const len = Math.min(c.maxLen, 0.8 + m * c.wpu), dir = vec.clone().normalize();
   c.arr.visible = true; c.arr.position.set(0, 0, 0);
   c.arr.setDirection(dir);
-  c.arr.setLength(len, Math.min(0.4, len * 0.26), Math.min(0.22, len * 0.16));
+  c.arr.setLength(len);
   c.lbl.visible = true; c.lbl.position.copy(dir.clone().multiplyScalar(len + 0.3));
   c.tip.visible = true; c.tip.position.copy(dir.clone().multiplyScalar(len));
 }
@@ -424,7 +456,7 @@ function updateVel() {
 }
 
 // ---------- faint full-path "ghost" (free mode only) — the whole shape is always visible ----------
-let ghost = fatLine([new THREE.Vector3(), new THREE.Vector3(0, 0, 0.001)], COL.trail, 2.2, 0.16);
+let ghost = fatLine([new THREE.Vector3(), new THREE.Vector3(0, 0, 0.001)], COL.trail, 3.6, 0.18);
 ghost.visible = false; scene.add(ghost);
 function setGhost() {
   if (!freePts.length) return;
@@ -558,7 +590,11 @@ window.__hx = { step(p){ if(p!=null) state.phi = p; if(!lessonActive) controls.u
   originScreen(){ const v = new THREE.Vector3(0,0,0).project(camera);
     const r = renderer.domElement.getBoundingClientRect();
     return [ (v.x*0.5+0.5)*r.width + r.left, (-v.y*0.5+0.5)*r.height + r.top ]; },
-  target(){ return controls.target.toArray(); } };
+  target(){ return controls.target.toArray(); },
+  diag(){ return { axesVisible: axesGrp.visible, axesKids: axesGrp.children.length,
+    axisDashed: axesGrp.children[0]?.material?.dashed, axisWidth: axesGrp.children[0]?.material?.linewidth,
+    trailWidth: trail.material.linewidth, ghostWidth: ghost.material.linewidth, ghostVisible: ghost.visible,
+    arrBType: arrB.type, arrBcone: !!arrB.cone, arrBVisible: arrB.visible }; } };
 
 // ===================== DIRECT VECTOR MANIPULATION =====================
 // In Free 3D, grab a vector's arrowhead (mouse or finger) and drag: the direction follows the
@@ -633,6 +669,7 @@ function enterCap() {
   charge.material.color.set(COL.charge); charge.material.emissive.set(COL.charge);
   glow.material.color.set(0xffffff); fieldGrp.visible = true; axisLine.visible = true;
   eParGrp.visible = false; crossGrp.visible = false; freeFieldGrp.visible = false; ghost.visible = false;
+  axesGrp.visible = false; trail.material.linewidth = 6.5;     // reel trail width unchanged
   Object.assign(CAM, { az: -0.6, el: Math.PI / 2, rad: 9.0, ty: 0.0 });
   radiusGrp.visible = false; pitchGrp.visible = false;
   vel.perp = vel.para = vel.tot = false; velGrp.visible = false;
@@ -812,6 +849,7 @@ function applyFields() {
   crossGrp.visible = f && mode === 'ecross';
   freeFieldGrp.visible = f && mode === 'free';     // live B/E/v₀ arrows in their real directions
   ghost.visible = mode === 'free';                 // faint full-path silhouette (independent of field toggle)
+  axesGrp.visible = axesOn && mode === 'free';     // dotted x/y/z reference axes
 }
 
 // frame the whole path big: sample posOf, fit the camera tight to its bounding box, and pan the
@@ -860,6 +898,7 @@ function setMode(m) {
     if ($$('vE')) $$('vE').innerHTML = params.E.toFixed(2) + '×10⁶';
   }
   if (m === 'free') syncFreeSliders();                // reflect the polar params on the sliders
+  trail.material.linewidth = m === 'free' ? 9.5 : 8.5;   // thicker interactive trail (reel stays 6.5)
   applyFields();
   state.phi = 0; playing = true; if ($$('bPlay')) $$('bPlay').innerHTML = '⏸&nbsp;Pause';
   recompute(); fitCamera();
@@ -967,6 +1006,7 @@ function resetFree() {
   if ($$('bResetF')) $$('bResetF').addEventListener('click', resetFree);
   if ($$('tAutofit')) $$('tAutofit').addEventListener('change', e => { params.autofit = e.target.checked; });
   if ($$('tAnchor')) $$('tAnchor').addEventListener('change', e => { params.anchor = e.target.checked; if (mode === 'free') fitCamera(); });
+  if ($$('tAxes')) $$('tAxes').addEventListener('change', e => { axesOn = e.target.checked; applyFields(); });
   $$('sE').addEventListener('input', e => { params.E = +e.target.value; $$('vE').innerHTML = params.E.toFixed(2) + '×10⁶'; recompute(); });
   $$('sV0').addEventListener('input', e => { params.v0 = +e.target.value; $$('vV0').innerHTML = params.v0.toFixed(1) + '×10⁶'; recompute(); });
   $$('tRest').addEventListener('change', e => {
