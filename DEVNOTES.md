@@ -1,5 +1,32 @@
 # AcadXL-Helix-3D — dev notes
 
+## 2026-06-27 — "Free 3D" full vector sandbox (Mohit: set B, E, v incl. zero & negative)
+Added a **4th interactive scenario `free`** — a general charged-particle sandbox where **B, E and
+the initial velocity v₀ are each arbitrary 3-vectors** (every component a slider from −3…+3, so
+zero and "opposite direction" are first-class). Instead of an analytic `posOf`, the path is
+**integrated numerically from the Lorentz force** `a = (q/m)(E + v×B)` by classic **RK4**
+(`buildFreePath()` in `src/main.js`): SI units (m, s), 1400 steps, then ×`SC` into world units.
+Every textbook case now falls out of the one engine — helix, anti-parallel B, E∥B growing-pitch,
+E⊥B cycloid/drift, B=0 parabola, all-zero rest.
+- **Timescale heuristic** so the path is always framable: B≠0 → 6 cyclotron periods; B=0,E≠0 →
+  time to accelerate ~0.08 m from rest; else straight drift ~0.08 m. `controls.maxDistance`
+  raised 26→120 for big parabola/drift paths.
+- **`posOf('free')`** linearly interpolates the precomputed `freePts[]` by `u = φ/(2π·TURNS_I.free)`
+  so all existing machinery (idle trace, `setTrail`, `fitCamera`, numeric-tangent `velAt`) just works.
+- **Live vector arrows** from the origin (`freeFieldGrp`): cyan **B**, warm **E**, green **v₀**,
+  length ∝ magnitude, hidden when ≈0 — so the inputs are read straight off the screen.
+- **Charge sign** flips `q` in the integrator (curl reverses) and re-integrates; `recompute()` for
+  free also rebuilds the path + arrows and writes a per-mode readout (|B|, |v₀|, gyro-radius,
+  period, E×B drift, or parabola/straight for B=0). `v⊥/v∥` toggles hidden in free (no split).
+- **Panel**: 4th mode chip "Free 3D"; 9 vector sliders grouped under colour-coded section labels
+  (`.row.m-free`, shown only for `[data-mode=free]`; the scalar-B row hidden there).
+- **Reel untouched**: `enterCap()` already forces `mode='helix'` + now hides `freeFieldGrp`.
+- Added a tiny permanent QA handle `window.__hx.step(φ)` (drives one frame in a throttled bg tab).
+- **Verified** (node integrator + real browser): default helix r=14.6 mm/65.6 ns climb 14 world;
+  −q & anti-parallel-B mirror handedness; B=0 → clean parabola; tilted B(0.6,1,0.4) exercises all
+  3 axes (true 3D); all-zero stays at origin; B-only regression clean; no console errors.
+
+
 Helical path of a charged particle in a **uniform magnetic field**, built with the
 `acadxl-threejs-reels` skill. Deliverable = the 9:16 reel `AcadXL-Helix3D.mp4`.
 

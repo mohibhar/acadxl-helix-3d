@@ -19,6 +19,10 @@ the original tuned geometry.
 - **`ecross`** (E ⊥ B) — B into page, E up → **cycloid** (from rest) or **trochoid**
   (curtate/straight/prolate-loops) via a v₀ slider. Drift v_d=E/B. The velocity "v" arrow length
   tracks the **variable** speed (0 at cusps, ~2v_d at arch tops).
+- **`free`** (full 3-D sandbox) — **B, E, v₀ each an arbitrary vector** (per-component sliders
+  −3…+3, so zero/negative are first-class). NOT analytic: `buildFreePath()` integrates the
+  Lorentz force `a=(q/m)(E+v×B)` with **RK4** → `freePts[]`, then `posOf` interpolates it. Live
+  origin arrows show B (cyan) / E (warm) / v₀ (green). Every classic case emerges from this one.
 
 `posOf(phi)` and `recompute()` branch on `mode`; `fitCamera()` frames + pans each path.
 Physics uses proton-like m,q so readouts are realistic. Charge sign flips handedness/curl.

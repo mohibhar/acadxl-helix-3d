@@ -67,8 +67,18 @@
     color:var(--dim);cursor:pointer;transition:.15s}
   .seg button#sgPos.on{background:rgba(255,176,46,.22);color:var(--charge)}
   .seg button#sgNeg.on{background:rgba(90,200,255,.22);color:#5AC8FF}
-  .seg.modes button{font-size:11.5px;letter-spacing:.2px}
+  .seg.modes button{font-size:10.5px;letter-spacing:0;padding:6px 1px}
   .seg.modes button.on{background:rgba(54,224,255,.20);color:var(--field)}
+
+  /* free-mode vector rows + section labels */
+  .row.m-free{display:none}
+  #panel[data-mode="free"] .row.m-free{display:grid}
+  #panel[data-mode="free"] .row.m-scalarB{display:none}
+  .row.seclab{grid-template-columns:1fr}
+  .row .sec{font-size:11px;font-weight:700;letter-spacing:.2px;padding-top:3px}
+  .row .sec b{font-style:italic}
+  .sec.secB{color:var(--field)} .sec.secE{color:var(--efield,#FF6B5C)} .sec.secV{color:var(--perp)}
+  .row label sub{font-size:.72em}
 
   /* per-scenario row visibility (driven by #panel[data-mode] / [data-rest]) */
   .row.m-vth,.row.m-e,.row.m-rest,.row.m-vinit{display:none}
@@ -78,7 +88,8 @@
   #panel[data-mode="ecross"] .row.m-e{display:grid}
   #panel[data-mode="ecross"] .row.m-rest{display:grid}
   #panel[data-mode="ecross"][data-rest="0"] .row.m-vinit{display:grid}
-  #panel[data-mode="ecross"] label.m-vth{display:none}   /* no v⊥/v∥ split in crossed fields */
+  #panel[data-mode="ecross"] label.m-vth,
+  #panel[data-mode="free"] label.m-vth{display:none}   /* no v⊥/v∥ split in crossed / free 3-D fields */
   .restlab{grid-column:2 / span 2;display:flex;align-items:center;gap:6px;color:var(--ink);font-size:12px;cursor:pointer}
 
   .readout{background:rgba(0,0,0,.26);border:1px solid var(--line);border-radius:11px;
@@ -163,9 +174,24 @@
     <div id="phead"><span class="grip">⠿</span><span class="ptitle">Charge in a field</span><button id="pmin" title="minimise">–</button></div>
     <div id="pbody">
       <div class="seg modes" id="modeSeg">
-        <button id="mHelix" class="on">B&nbsp;only</button><button id="mEpar">E&#8741;B</button><button id="mEcross">E&#8869;B</button>
+        <button id="mHelix" class="on">B&nbsp;only</button><button id="mEpar">E&#8741;B</button><button id="mEcross">E&#8869;B</button><button id="mFree">Free&nbsp;3D</button>
       </div>
-      <div class="row"><label>Field&nbsp;<b>B</b></label><input type="range" id="sB" min="0.5" max="3" step="0.1" value="1"><span class="val" id="vB">1.0&nbsp;T</span></div>
+      <div class="row m-scalarB"><label>Field&nbsp;<b>B</b></label><input type="range" id="sB" min="0.5" max="3" step="0.1" value="1"><span class="val" id="vB">1.0&nbsp;T</span></div>
+
+      <!-- FREE 3-D sandbox: B, E, v₀ as arbitrary vectors (negative = opposite direction, 0 = off) -->
+      <div class="row m-free seclab"><label class="sec secB">Magnetic field&nbsp;<b>B</b> (T)</label></div>
+      <div class="row m-free"><label><b>B</b><sub>x</sub></label><input type="range" id="sBx" min="-3" max="3" step="0.1" value="0"><span class="val" id="vBx">0.0&nbsp;T</span></div>
+      <div class="row m-free"><label><b>B</b><sub>y</sub></label><input type="range" id="sBy" min="-3" max="3" step="0.1" value="1"><span class="val" id="vBy">1.0&nbsp;T</span></div>
+      <div class="row m-free"><label><b>B</b><sub>z</sub></label><input type="range" id="sBz" min="-3" max="3" step="0.1" value="0"><span class="val" id="vBz">0.0&nbsp;T</span></div>
+      <div class="row m-free seclab"><label class="sec secE">Electric field&nbsp;<b>E</b> (×10⁶ V/m)</label></div>
+      <div class="row m-free"><label><b>E</b><sub>x</sub></label><input type="range" id="sEx" min="-0.3" max="0.3" step="0.02" value="0"><span class="val" id="vEx">0.00×10⁶</span></div>
+      <div class="row m-free"><label><b>E</b><sub>y</sub></label><input type="range" id="sEy" min="-0.3" max="0.3" step="0.02" value="0"><span class="val" id="vEy">0.00×10⁶</span></div>
+      <div class="row m-free"><label><b>E</b><sub>z</sub></label><input type="range" id="sEz" min="-0.3" max="0.3" step="0.02" value="0"><span class="val" id="vEz">0.00×10⁶</span></div>
+      <div class="row m-free seclab"><label class="sec secV">Initial velocity&nbsp;<b>v</b>₀ (×10⁶ m/s)</label></div>
+      <div class="row m-free"><label><b>v</b><sub>x</sub></label><input type="range" id="sVx" min="-3" max="3" step="0.1" value="1.4"><span class="val" id="vVx">1.40×10⁶</span></div>
+      <div class="row m-free"><label><b>v</b><sub>y</sub></label><input type="range" id="sVy" min="-3" max="3" step="0.1" value="0.6"><span class="val" id="vVy">0.60×10⁶</span></div>
+      <div class="row m-free"><label><b>v</b><sub>z</sub></label><input type="range" id="sVz" min="-3" max="3" step="0.1" value="0"><span class="val" id="vVz">0.00×10⁶</span></div>
+
       <div class="row m-vth"><label>Speed&nbsp;<b>v</b></label><input type="range" id="sV" min="0.5" max="3" step="0.1" value="2"><span class="val" id="vV">2.0×10⁶</span></div>
       <div class="row m-vth"><label>Angle&nbsp;<b>θ</b></label><input type="range" id="sTh" min="15" max="85" step="1" value="75"><span class="val" id="vTh">75°</span></div>
       <div class="row m-e"><label>Field&nbsp;<b>E</b></label><input type="range" id="sE" min="0.02" max="0.25" step="0.01" value="0.06"><span class="val" id="vE">0.06×10⁶</span></div>

@@ -29,20 +29,33 @@ const PHI_MAX = 2 * Math.PI * TURNS + Math.PI / 2;   // reel: end at φ≡π/2 (
 // 'helix'  : uniform B only          → helix (constant pitch)
 // 'epar'   : E parallel to B         → helix with pitch growing each turn (v∥ accelerates)
 // 'ecross' : E perpendicular to B    → cycloid (from rest) / trochoid (variable v₀)
+// 'free'   : FULL 3-D sandbox        → set B, E and v as arbitrary vectors (±, zero); the path
+//            is integrated from the Lorentz force  a = (q/m)(E + v×B)  by RK4. Every classic
+//            case (helix, anti-parallel, parabola, cycloid, straight drift) falls out of this.
 let mode = 'helix';
 const SC = 60;            // world units per metre (tuned so default helix radius ≈ 1.2)
 const ME = 1.673e-27, QE = 1.602e-19;   // proton-like mass & charge magnitude
 // turns / periods drawn in each interactive scenario (fuller diagrams)
-const TURNS_I = { helix: 7, epar: 4, ecross: 4 };
-// v in 10^6 m/s, E in 10^6 V/m, v0 in 10^6 m/s; pace = playback speed multiplier
-const params = { B: 1.0, v: 2.0, thetaDeg: 75, sign: 1, E: 1.0, v0: 0.0, fromRest: true, pace: 1.0 };
+const TURNS_I = { helix: 7, epar: 4, ecross: 4, free: 6 };
+// v in 10^6 m/s, E in 10^6 V/m, v0 in 10^6 m/s; pace = playback speed multiplier.
+// Free-mode vectors: B in T, E in 10^6 V/m, v in 10^6 m/s (each component ±, may be zero).
+const params = { B: 1.0, v: 2.0, thetaDeg: 75, sign: 1, E: 1.0, v0: 0.0, fromRest: true, pace: 1.0,
+  Bx: 0, By: 1, Bz: 0, Ex: 0, Ey: 0, Ez: 0, vx: 1.4, vy: 0.6, vz: 0 };
 let showFull = false;     // draw the entire path at once instead of tracing it
 // per-scenario world-space coefficients, filled by recompute()
-const geom = { R: R, w: 1, vpa: 0, a: 0, r0: 0.6, b: -0.6 };
+const geom = { R: R, w: 1, vpa: 0, a: 0, r0: 0.6, b: -0.6, vref: 1 };
+let freePts = [];          // free-mode: RK4-integrated trajectory, world coords (filled by buildFreePath)
 
 const phiMax = () => lessonActive ? PHI_MAX : 2 * Math.PI * TURNS_I[mode];
 const yOf = phi => (pitchCur / (2 * Math.PI)) * phi;       // helix height along B (reel path)
 function posOf(phi) {
+  if (mode === 'free') {                                    // sample the integrated trajectory
+    if (!freePts.length) return new THREE.Vector3();
+    const u = Math.min(1, Math.max(0, phi / (2 * Math.PI * TURNS_I.free)));
+    const f = u * (freePts.length - 1), i = Math.floor(f), t = f - i;
+    const a = freePts[i], b = freePts[Math.min(i + 1, freePts.length - 1)];
+    return a.clone().lerp(b, t);
+  }
   if (mode === 'ecross') {                                  // crossed fields: cycloid / trochoid in the xy-plane
     const x = geom.r0 * phi + geom.b * Math.sin(phi);
     const y = chiral * (-geom.b * (1 - Math.cos(phi)));
@@ -54,6 +67,41 @@ function posOf(phi) {
     return new THREE.Vector3(geom.R * Math.cos(phi), y, chiral * geom.R * Math.sin(phi));
   }
   return new THREE.Vector3(Rlive * Math.cos(phi), yOf(phi), chiral * Rlive * Math.sin(phi)); // helix (reel uses this)
+}
+
+// ---------- Free mode: integrate the Lorentz force a = (q/m)(E + v×B) with RK4 ----------
+// Works in SI (metres, seconds), then scales positions by SC into world units. q sign comes
+// from the +q/−q toggle, so reversing the charge reverses the curl automatically.
+function buildFreePath() {
+  const q = params.sign * QE, m = ME;
+  const B = new THREE.Vector3(params.Bx, params.By, params.Bz);                 // tesla
+  const E = new THREE.Vector3(params.Ex, params.Ey, params.Ez).multiplyScalar(1e6); // V/m
+  let   v = new THREE.Vector3(params.vx, params.vy, params.vz).multiplyScalar(1e6);  // m/s
+  let   x = new THREE.Vector3(0, 0, 0);                                          // m
+  const Bm = B.length(), Em = E.length(), vm = v.length();
+  // pick a total integration time so the path is a sensible size on screen
+  let T_total;
+  if (Bm > 1e-9)      T_total = 6 * (2 * Math.PI * m / (QE * Bm));   // ~6 cyclotron turns
+  else if (Em > 1e-9) T_total = Math.sqrt(2 * 0.08 * m / (QE * Em)); // accelerate ~0.08 m from rest
+  else                T_total = 0.08 / Math.max(vm, 1e4);            // straight drift ~0.08 m
+  const N = 1400, dt = T_total / N;
+  const acc = vv => E.clone().add(vv.clone().cross(B)).multiplyScalar(q / m);
+  freePts = [];
+  let vmaxPerRad = 1e-6;
+  const dPhi = (2 * Math.PI * TURNS_I.free) / N;           // φ step matching one integration step
+  for (let i = 0; i <= N; i++) {
+    freePts.push(x.clone().multiplyScalar(SC));
+    vmaxPerRad = Math.max(vmaxPerRad, v.length() * SC * dt / dPhi);   // |dpos/dφ| in world units
+    // classic RK4 on the (x, v) state
+    const k1v = acc(v),                                  k1x = v.clone();
+    const k2v = acc(v.clone().addScaledVector(k1v, dt / 2)), k2x = v.clone().addScaledVector(k1v, dt / 2);
+    const k3v = acc(v.clone().addScaledVector(k2v, dt / 2)), k3x = v.clone().addScaledVector(k2v, dt / 2);
+    const k4v = acc(v.clone().addScaledVector(k3v, dt)),     k4x = v.clone().addScaledVector(k3v, dt);
+    x.addScaledVector(k1x, dt / 6).addScaledVector(k2x, dt / 3).addScaledVector(k3x, dt / 3).addScaledVector(k4x, dt / 6);
+    v.addScaledVector(k1v, dt / 6).addScaledVector(k2v, dt / 3).addScaledVector(k3v, dt / 3).addScaledVector(k4v, dt / 6);
+  }
+  geom.vref = vmaxPerRad;                                  // velocity-arrow length reference
+  state.phi = showFull ? phiMax() : 0;                    // restart the trace on every rebuild
 }
 
 // ---------- renderer / scene ----------
@@ -209,6 +257,35 @@ for (let i = 0; i < 7; i++) crossGrp.add(vArrow(-1 + i * 2.2, -1.9, 0, 4.6, COL.
 const bCrossLabel = makeLabel('B', COL.field, 0.7, true); bCrossLabel.position.set(-1.8, 2.4, 0); crossGrp.add(bCrossLabel);
 const eCrossLabel = makeLabel('E', COL.efield, 0.7, true); eCrossLabel.position.set(13.0, 2.6, 0); crossGrp.add(eCrossLabel);
 
+// ---------- FREE mode: live B / E / v₀ vector arrows from the origin (the path's start) ----------
+// They point in the actual chosen directions and their length tracks the magnitude, so the
+// physics is read straight off the screen: B cyan, E warm, v₀ green. Hidden unless mode==='free'.
+const freeFieldGrp = new THREE.Group(); freeFieldGrp.visible = false; scene.add(freeFieldGrp);
+function mkVec(hex) {
+  const a = new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 0), 1, hex, 0.34, 0.2);
+  a.line.material.transparent = true; a.line.material.linewidth = 2;
+  a.cone.material.transparent = true; a.visible = false; freeFieldGrp.add(a); return a;
+}
+const arrB = mkVec(COL.field), arrE = mkVec(COL.efield), arrV0 = mkVec(0x7CF2B0);
+const lblB = makeLabel('B', COL.field, 0.62), lblE = makeLabel('E', COL.efield, 0.62), lblV0 = velLabel('v', '0', 0x7CF2B0);
+[lblB, lblE, lblV0].forEach(s => { s.visible = false; freeFieldGrp.add(s); });
+// place one arrow: dir+length from a physics vector, scaled per-quantity, hidden when ~zero
+function setFreeArrow(arr, lbl, vec, worldPerUnit, maxLen) {
+  const m = vec.length();
+  if (m < 1e-6) { arr.visible = false; lbl.visible = false; return; }
+  const len = Math.min(maxLen, 0.8 + m * worldPerUnit);
+  arr.visible = true; arr.position.set(0, 0, 0);
+  arr.setDirection(vec.clone().normalize());
+  arr.setLength(len, Math.min(0.4, len * 0.26), Math.min(0.22, len * 0.16));
+  lbl.visible = true;
+  lbl.position.copy(vec.clone().normalize().multiplyScalar(len + 0.3));
+}
+function updateFreeArrows() {
+  setFreeArrow(arrB, lblB, new THREE.Vector3(params.Bx, params.By, params.Bz), 2.1, 7);        // T
+  setFreeArrow(arrE, lblE, new THREE.Vector3(params.Ex, params.Ey, params.Ez), 14, 6);         // ×10⁶ V/m
+  setFreeArrow(arrV0, lblV0, new THREE.Vector3(params.vx, params.vy, params.vz), 1.4, 6.5);     // ×10⁶ m/s
+}
+
 // ---------- the charged particle (+q) ----------
 const charge = new THREE.Mesh(
   new THREE.SphereGeometry(0.17, 40, 40),
@@ -250,13 +327,15 @@ const velAt = phi => posOf(phi + 1e-3).sub(posOf(phi - 1e-3));   // ∝ velocity
 function updateVel() {
   // crossed fields: no v⊥/v∥ split — show only the total velocity vector. Its LENGTH tracks the
   // real (variable) speed: 0 at the cusps, up to 2·v_d at the top of each cycloid arch.
-  if (!lessonActive && mode === 'ecross') {
+  if (!lessonActive && (mode === 'ecross' || mode === 'free')) {
     velGrp.visible = vel.tot;
     velPerpArr.visible = velParaArr.visible = lblPerp.visible = lblPara.visible = false;
     if (!vel.tot) return;
     const p = charge.position, vvec = velAt(state.phi);
     const speedPerRad = vvec.length() / 2e-3;              // |dpos/dφ| (world per rad)
-    const len = Math.min(2.6, speedPerRad / Math.max(geom.r0, 1e-3) * 0.95); // scaled by the drift v_d
+    const len = mode === 'free'
+      ? Math.min(2.6, speedPerRad / Math.max(geom.vref, 1e-3) * 2.0)  // scaled by the path's peak speed
+      : Math.min(2.6, speedPerRad / Math.max(geom.r0, 1e-3) * 0.95);  // crossed: scaled by drift v_d
     const dir = vvec.clone().normalize();
     setVelArr(velTotArr, p, dir, len);                      // hidden automatically when len→0 (cusp)
     lblTot.visible = len > 0.05;
@@ -359,7 +438,7 @@ function setCam() {
 }
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true; controls.dampingFactor = 0.08;
-controls.minDistance = 4; controls.maxDistance = 26;
+controls.minDistance = 4; controls.maxDistance = 120;   // free-mode paths (parabola / strong drift) can be large
 controls.target.set(0, 5.0, 0);
 controls.enabled = true;
 // default interactive 3/4 view framing the whole 5-turn coil (idle uses OrbitControls; reel overrides via setCam)
@@ -417,6 +496,9 @@ function animate() {
   renderer.render(scene, camera);
 }
 onResize(); animate();
+// small QA handle (harmless; reel doesn't depend on it) — drive a frame in a throttled/bg tab
+window.__hx = { step(p){ if(p!=null) state.phi = p; applyState(); renderer.render(scene, camera); },
+  get phi(){ return state.phi; }, posOf, freeLen: () => freePts.length };
 
 // ===================== REEL =====================
 let lessonActive = false;
@@ -438,7 +520,7 @@ function enterCap() {
   plus = plusPos; plusPos.visible = true; plusNeg.visible = false;
   charge.material.color.set(COL.charge); charge.material.emissive.set(COL.charge);
   glow.material.color.set(0xffffff); fieldGrp.visible = true; axisLine.visible = true;
-  eParGrp.visible = false; crossGrp.visible = false;
+  eParGrp.visible = false; crossGrp.visible = false; freeFieldGrp.visible = false;
   Object.assign(CAM, { az: -0.6, el: Math.PI / 2, rad: 9.0, ty: 0.0 });
   radiusGrp.visible = false; pitchGrp.visible = false;
   vel.perp = vel.para = vel.tot = false; velGrp.visible = false;
@@ -549,6 +631,28 @@ const ro = (label, val) => `<div><span>${label}</span><span>${val}</span></div>`
 const setReadout = h => { const el = $$('readout'); if (el) el.innerHTML = h; };
 
 function recompute() {
+  if (mode === 'free') {                              // full vector sandbox — integrate + read off the physics
+    const B = new THREE.Vector3(params.Bx, params.By, params.Bz);
+    const E = new THREE.Vector3(params.Ex, params.Ey, params.Ez).multiplyScalar(1e6);
+    const v = new THREE.Vector3(params.vx, params.vy, params.vz).multiplyScalar(1e6);
+    const Bm = B.length();
+    let rows = ro('|<i>B</i>|', Bm.toFixed(2) + ' T') +
+               ro('|<i>v</i>₀|', (v.length() / 1e6).toFixed(2) + '×10⁶');
+    if (Bm > 1e-9) {
+      const bh = B.clone().normalize();
+      const vPerp = v.clone().sub(bh.clone().multiplyScalar(v.dot(bh))).length();
+      const r_m = ME * vPerp / (QE * Bm), T_s = 2 * Math.PI * ME / (QE * Bm);
+      rows += ro('radius <i>r</i>', (r_m * 1000).toFixed(1) + ' mm') +
+              ro('period <i>T</i>', (T_s * 1e9).toFixed(1) + ' ns');
+      if (E.length() > 1) rows += ro('drift <i>E×B/B</i>²', (E.clone().cross(B).length() / (Bm * Bm) / 1e6).toFixed(2) + '×10⁶');
+    } else {
+      rows += ro('|<i>E</i>|', (E.length() / 1e6).toFixed(2) + '×10⁶ V/m') +
+              ro('path', E.length() > 1 ? 'parabola' : 'straight line');
+    }
+    setReadout(rows);
+    buildFreePath(); updateFreeArrows();
+    return;
+  }
   const B = params.B, v = params.v * 1e6, th = params.thetaDeg * Math.PI / 180;
   const w = QE * B / ME;                              // ω = qB/m
   const T_s = 2 * Math.PI / w;
@@ -588,9 +692,12 @@ function recompute() {
 
 function applyFields() {
   const f = fieldsOn;
-  fieldGrp.visible = f && mode !== 'ecross'; axisLine.visible = fieldGrp.visible; bLabel.visible = fieldGrp.visible;
+  // the fixed 3×3 vertical-B grid only suits the B-only / E∥B scenarios (B along +y)
+  fieldGrp.visible = f && (mode === 'helix' || mode === 'epar');
+  axisLine.visible = fieldGrp.visible; bLabel.visible = fieldGrp.visible;
   eParGrp.visible = f && mode === 'epar';
   crossGrp.visible = f && mode === 'ecross';
+  freeFieldGrp.visible = f && mode === 'free';     // live B/E/v₀ arrows in their real directions
 }
 
 // frame the whole path big: sample posOf, fit the camera tight to its bounding box, and pan the
@@ -625,8 +732,8 @@ function setMode(m) {
   mode = m;
   const panel = $$('panel');
   if (panel) { panel.dataset.mode = m; panel.dataset.rest = params.fromRest ? '1' : '0'; }
-  ['helix', 'epar', 'ecross'].forEach((mm, i) => {
-    const el = $$(['mHelix', 'mEpar', 'mEcross'][i]); if (el) el.classList.toggle('on', mm === m);
+  ['helix', 'epar', 'ecross', 'free'].forEach((mm, i) => {
+    const el = $$(['mHelix', 'mEpar', 'mEcross', 'mFree'][i]); if (el) el.classList.toggle('on', mm === m);
   });
   if (E_RANGES[m]) {                                  // E slider takes the scenario's range + default
     const r = E_RANGES[m], s = $$('sE');
@@ -649,6 +756,7 @@ function setChargeSign(s) {
   glow.material.color.set(pos ? 0xffffff : 0x7fd8ff);
   if ($$('sgPos')) $$('sgPos').classList.toggle('on', pos);
   if ($$('sgNeg')) $$('sgNeg').classList.toggle('on', !pos);
+  if (mode === 'free') recompute();         // free mode: flipping q reverses the curl → re-integrate
 }
 
 (function bindControls() {
@@ -673,6 +781,17 @@ function setChargeSign(s) {
   $$('mHelix').addEventListener('click', () => setMode('helix'));
   $$('mEpar').addEventListener('click', () => setMode('epar'));
   $$('mEcross').addEventListener('click', () => setMode('ecross'));
+  if ($$('mFree')) $$('mFree').addEventListener('click', () => setMode('free'));
+
+  // free-mode vector sliders: B (T), E (×10⁶ V/m), v₀ (×10⁶ m/s) — each component ±, may be 0
+  const freeSlider = (id, key, vid, fmt) => {
+    const s = $$(id); if (!s) return;
+    s.addEventListener('input', e => { params[key] = +e.target.value; $$(vid).innerHTML = fmt(params[key]); recompute(); });
+  };
+  const fT = x => x.toFixed(1) + ' T', fM = x => x.toFixed(2) + '×10⁶';
+  freeSlider('sBx', 'Bx', 'vBx', fT); freeSlider('sBy', 'By', 'vBy', fT); freeSlider('sBz', 'Bz', 'vBz', fT);
+  freeSlider('sEx', 'Ex', 'vEx', fM); freeSlider('sEy', 'Ey', 'vEy', fM); freeSlider('sEz', 'Ez', 'vEz', fM);
+  freeSlider('sVx', 'vx', 'vVx', fM); freeSlider('sVy', 'vy', 'vVy', fM); freeSlider('sVz', 'vz', 'vVz', fM);
   $$('sE').addEventListener('input', e => { params.E = +e.target.value; $$('vE').innerHTML = params.E.toFixed(2) + '×10⁶'; recompute(); });
   $$('sV0').addEventListener('input', e => { params.v0 = +e.target.value; $$('vV0').innerHTML = params.v0.toFixed(1) + '×10⁶'; recompute(); });
   $$('tRest').addEventListener('change', e => {
