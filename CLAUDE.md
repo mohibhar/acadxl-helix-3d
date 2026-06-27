@@ -19,13 +19,26 @@ the original tuned geometry.
 - **`ecross`** (E ⊥ B) — B into page, E up → **cycloid** (from rest) or **trochoid**
   (curtate/straight/prolate-loops) via a v₀ slider. Drift v_d=E/B. The velocity "v" arrow length
   tracks the **variable** speed (0 at cusps, ~2v_d at arch tops).
-- **`free`** (full 3-D sandbox) — **B, E, v₀ each an arbitrary vector** (per-component sliders
-  −3…+3, so zero/negative are first-class). NOT analytic: `buildFreePath()` integrates the
-  Lorentz force `a=(q/m)(E+v×B)` with **RK4** → `freePts[]`, then `posOf` interpolates it. Live
-  origin arrows show B (cyan) / E (warm) / v₀ (green). Every classic case emerges from this one.
+- **`free`** (full 3-D sandbox) — **B, E, v₀ each an arbitrary vector**. NOT analytic:
+  `buildFreePath()` integrates the Lorentz force `a=(q/m)(E+v×B)` with **RK4** → `freePts[]` (with
+  an **adaptive world scale** so drift-dominated paths still fit ~14 world units), then `posOf`
+  interpolates it. Every classic case (helix, anti-parallel, parabola, cycloid, drift) emerges here.
+  The Free-3D **toolbox**:
+  - per-vector **polar controls** — magnitude (stretch) + tilt θ + spin φ (rotate); spherical
+    angles reach every direction incl. "opposite". `vecFromPolar`/`syncVec` derive xyz.
+  - **🎲 randomize** (per-vector + global), **⟳ auto-rotate** (spins φ, morphs the path live via
+    `freeSpin`), **↺ reset**, **auto-fit**.
+  - **drag a vector** (mouse/finger) to aim+resize it — `vectorDrag()` raycasts tip handles /
+    cone heads, capture-phase pointer to preempt OrbitControls.
+  - **anchor origin** (`fitCamera` targets (0,0,0) exactly, no pan → origin pinned through orbit),
+    a small **origin marker**, and **dotted x/y/z axes** (`fatDashed` + toggle).
+  - thick lines: vectors are solid `makeVecArrow` shafts (not 1px); trail 9.5 / ghost 3.6; a faint
+    full-path **ghost** so the whole shape is always visible.
 
-`posOf(phi)` and `recompute()` branch on `mode`; `fitCamera()` frames + pans each path.
-Physics uses proton-like m,q so readouts are realistic. Charge sign flips handedness/curl.
+`posOf(phi)` and `recompute()` branch on `mode`; `fitCamera()` frames each path (origin when
+anchored). Physics uses proton-like m,q so readouts are realistic. Charge sign flips handedness/curl.
+`window.__hx` is a small QA handle (`step(φ)`, `diag()`, `tipScreen`/`originScreen`) — drives a
+frame in a throttled bg tab (rAF freezes there) and runs `controls.update()` so orbit reads fresh.
 
 ## Build & run
 - `node build.mjs` → writes self-contained `index.html` + `dist/index.html` (Three.js + logos inlined).
