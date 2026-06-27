@@ -38,9 +38,25 @@ const ME = 1.673e-27, QE = 1.602e-19;   // proton-like mass & charge magnitude
 // turns / periods drawn in each interactive scenario (fuller diagrams)
 const TURNS_I = { helix: 7, epar: 4, ecross: 4, free: 6 };
 // v in 10^6 m/s, E in 10^6 V/m, v0 in 10^6 m/s; pace = playback speed multiplier.
-// Free-mode vectors: B in T, E in 10^6 V/m, v in 10^6 m/s (each component ±, may be zero).
+// Free-mode vectors are controlled in POLAR form (stretch + rotate): a magnitude and two
+// angles — tilt θ (from +y) and spin φ (azimuth in the xz-plane) — which reach EVERY direction
+// (so "opposite direction" = a 180° angle). syncVec() derives the xyz components the integrator uses.
 const params = { B: 1.0, v: 2.0, thetaDeg: 75, sign: 1, E: 1.0, v0: 0.0, fromRest: true, pace: 1.0,
-  Bx: 0, By: 1, Bz: 0, Ex: 0, Ey: 0, Ez: 0, vx: 1.4, vy: 0.6, vz: 0 };
+  Bx: 0, By: 1, Bz: 0, Ex: 0, Ey: 0, Ez: 0, vx: 1.4, vy: 0.6, vz: 0,
+  Bmag: 1, Bth: 0, Baz: 0, Emag: 0, Eth: 90, Eaz: 0, vmag: 1.5, vth: 70, vaz: 90, autofit: false };
+const FREE_DEF = { Bmag: 1, Bth: 0, Baz: 0, Emag: 0, Eth: 90, Eaz: 0, vmag: 1.5, vth: 70, vaz: 90 };
+const FREE_MAX = { B: 3, E: 0.3, v: 3 };                    // magnitude slider maxima
+const spin = { B: false, E: false, v: false };             // per-vector auto-rotate flags
+// build a vector (x,y,z) from magnitude + tilt θ (from +y) + spin φ (azimuth, z toward x)
+function vecFromPolar(mag, thDeg, azDeg) {
+  const th = thDeg * Math.PI / 180, az = azDeg * Math.PI / 180, s = Math.sin(th);
+  return { x: mag * s * Math.sin(az), y: mag * Math.cos(th), z: mag * s * Math.cos(az) };
+}
+function syncVec() {                                         // polar → xyz the integrator reads
+  const b = vecFromPolar(params.Bmag, params.Bth, params.Baz); params.Bx = b.x; params.By = b.y; params.Bz = b.z;
+  const e = vecFromPolar(params.Emag, params.Eth, params.Eaz); params.Ex = e.x; params.Ey = e.y; params.Ez = e.z;
+  const v = vecFromPolar(params.vmag, params.vth, params.vaz); params.vx = v.x; params.vy = v.y; params.vz = v.z;
+}
 let showFull = false;     // draw the entire path at once instead of tracing it
 // per-scenario world-space coefficients, filled by recompute()
 const geom = { R: R, w: 1, vpa: 0, a: 0, r0: 0.6, b: -0.6, vref: 1 };
@@ -101,8 +117,9 @@ function buildFreePath() {
     v.addScaledVector(k1v, dt / 6).addScaledVector(k2v, dt / 3).addScaledVector(k3v, dt / 3).addScaledVector(k4v, dt / 6);
   }
   geom.vref = vmaxPerRad;                                  // velocity-arrow length reference
-  state.phi = showFull ? phiMax() : 0;                    // restart the trace on every rebuild
 }
+// restart the free-mode trace from the start (called on user edits / randomize, NOT on auto-spin)
+function restartTrace() { state.phi = showFull ? phiMax() : 0; }
 
 // ---------- renderer / scene ----------
 const canvas = document.getElementById('c');
@@ -484,6 +501,7 @@ function onResize() {
 function animate() {
   requestAnimationFrame(animate);
   if (state.idle && !lessonActive) {
+    if (mode === 'free' && (spin.B || spin.E || spin.v)) freeSpin();   // auto-rotate vectors, morph live
     if (playing && !showFull) {
       state.phi += 0.024 * params.pace;
       if (state.phi > phiMax() + 0.8) state.phi = 0;
@@ -632,6 +650,7 @@ const setReadout = h => { const el = $$('readout'); if (el) el.innerHTML = h; };
 
 function recompute() {
   if (mode === 'free') {                              // full vector sandbox — integrate + read off the physics
+    syncVec();                                        // refresh xyz components from the polar sliders
     const B = new THREE.Vector3(params.Bx, params.By, params.Bz);
     const E = new THREE.Vector3(params.Ex, params.Ey, params.Ez).multiplyScalar(1e6);
     const v = new THREE.Vector3(params.vx, params.vy, params.vz).multiplyScalar(1e6);
@@ -740,6 +759,7 @@ function setMode(m) {
     if (s) { s.min = r.min; s.max = r.max; s.step = r.step; params.E = r.def; s.value = r.def; }
     if ($$('vE')) $$('vE').innerHTML = params.E.toFixed(2) + '×10⁶';
   }
+  if (m === 'free') syncFreeSliders();                // reflect the polar params on the sliders
   applyFields();
   state.phi = 0; playing = true; if ($$('bPlay')) $$('bPlay').innerHTML = '⏸&nbsp;Pause';
   recompute(); fitCamera();
@@ -757,6 +777,55 @@ function setChargeSign(s) {
   if ($$('sgPos')) $$('sgPos').classList.toggle('on', pos);
   if ($$('sgNeg')) $$('sgNeg').classList.toggle('on', !pos);
   if (mode === 'free') recompute();         // free mode: flipping q reverses the curl → re-integrate
+}
+
+// ---- free-mode vector control descriptors (stretch + rotate + randomize + auto-spin) ----
+const VEC = [
+  { k: 'B', mag: 'Bmag', th: 'Bth', az: 'Baz', sMag: 'sBmag', sTh: 'sBth', sAz: 'sBaz',
+    vMag: 'vBmag', vTh: 'vBth', vAz: 'vBaz', max: 3,   magFmt: x => x.toFixed(1) + ' T' },
+  { k: 'E', mag: 'Emag', th: 'Eth', az: 'Eaz', sMag: 'sEmag', sTh: 'sEth', sAz: 'sEaz',
+    vMag: 'vEmag', vTh: 'vEth', vAz: 'vEaz', max: 0.3, magFmt: x => x.toFixed(2) + '×10⁶' },
+  { k: 'v', mag: 'vmag', th: 'vth', az: 'vaz', sMag: 'sVmag', sTh: 'sVth', sAz: 'sVaz',
+    vMag: 'vVmag', vTh: 'vVth', vAz: 'vVaz', max: 3,   magFmt: x => x.toFixed(2) + '×10⁶' },
+];
+const degFmt = x => Math.round(x) + '°';
+const rnd = (a, b) => a + (b - a) * Math.random();
+const stepRound = (x, st) => Math.round(x / st) * st;
+function syncFreeSliders() {                            // push params → every free slider + its value label
+  for (const c of VEC) {
+    const setSV = (sid, vid, val, fmt) => { const s = $$(sid), v = $$(vid); if (s) s.value = val; if (v) v.innerHTML = fmt(val); };
+    setSV(c.sMag, c.vMag, params[c.mag], c.magFmt);
+    setSV(c.sTh, c.vTh, params[c.th], degFmt);
+    setSV(c.sAz, c.vAz, params[c.az], degFmt);
+  }
+}
+function freeSpin() {                                   // advance the azimuth of any auto-rotating vector, morph the path
+  const d = 0.7;                                        // degrees per frame
+  for (const c of VEC) if (spin[c.k]) {
+    params[c.az] = (params[c.az] + d) % 360;
+    const s = $$(c.sAz), v = $$(c.vAz); if (s) s.value = params[c.az]; if (v) v.innerHTML = degFmt(params[c.az]);
+  }
+  recompute();                                          // re-integrate + refresh arrows/readout (does NOT reset the trace)
+  if (params.autofit) fitCamera();
+}
+function randomizeVec(k) {
+  const c = VEC.find(x => x.k === k), magMin = k === 'v' ? 0.6 : 0;   // keep some speed; B/E may roll to 0
+  params[c.mag] = stepRound(rnd(magMin, c.max), k === 'E' ? 0.02 : 0.1);
+  params[c.th] = Math.round(rnd(0, 180));
+  params[c.az] = Math.round(rnd(0, 360));
+  syncFreeSliders(); recompute(); restartTrace();
+}
+function randomizeAll() { VEC.forEach(c => {
+    const magMin = c.k === 'v' ? 0.6 : 0;
+    params[c.mag] = stepRound(rnd(magMin, c.max), c.k === 'E' ? 0.02 : 0.1);
+    params[c.th] = Math.round(rnd(0, 180)); params[c.az] = Math.round(rnd(0, 360));
+  });
+  syncFreeSliders(); recompute(); restartTrace(); fitCamera();
+}
+function resetFree() {
+  Object.assign(params, FREE_DEF); spin.B = spin.E = spin.v = false;
+  ['spinB', 'spinE', 'spinV'].forEach(id => { const e = $$(id); if (e) e.classList.remove('on'); });
+  syncFreeSliders(); recompute(); restartTrace(); fitCamera();
 }
 
 (function bindControls() {
@@ -783,15 +852,20 @@ function setChargeSign(s) {
   $$('mEcross').addEventListener('click', () => setMode('ecross'));
   if ($$('mFree')) $$('mFree').addEventListener('click', () => setMode('free'));
 
-  // free-mode vector sliders: B (T), E (×10⁶ V/m), v₀ (×10⁶ m/s) — each component ±, may be 0
-  const freeSlider = (id, key, vid, fmt) => {
-    const s = $$(id); if (!s) return;
-    s.addEventListener('input', e => { params[key] = +e.target.value; $$(vid).innerHTML = fmt(params[key]); recompute(); });
+  // free-mode polar controls per vector: magnitude (stretch) + tilt θ + spin φ (rotate),
+  // plus a 🎲 randomize and a ⟳ auto-rotate toggle. Reach every direction incl. "opposite".
+  const bindPolar = c => {
+    const b = (sid, key, vid, fmt) => { const s = $$(sid); if (!s) return;
+      s.addEventListener('input', e => { params[key] = +e.target.value; $$(vid).innerHTML = fmt(params[key]); recompute(); restartTrace(); }); };
+    b(c.sMag, c.mag, c.vMag, c.magFmt); b(c.sTh, c.th, c.vTh, degFmt); b(c.sAz, c.az, c.vAz, degFmt);
+    const K = c.k.toUpperCase();
+    const rb = $$('rnd' + K); if (rb) rb.addEventListener('click', () => randomizeVec(c.k));
+    const sb = $$('spin' + K); if (sb) sb.addEventListener('click', () => { spin[c.k] = !spin[c.k]; sb.classList.toggle('on', spin[c.k]); });
   };
-  const fT = x => x.toFixed(1) + ' T', fM = x => x.toFixed(2) + '×10⁶';
-  freeSlider('sBx', 'Bx', 'vBx', fT); freeSlider('sBy', 'By', 'vBy', fT); freeSlider('sBz', 'Bz', 'vBz', fT);
-  freeSlider('sEx', 'Ex', 'vEx', fM); freeSlider('sEy', 'Ey', 'vEy', fM); freeSlider('sEz', 'Ez', 'vEz', fM);
-  freeSlider('sVx', 'vx', 'vVx', fM); freeSlider('sVy', 'vy', 'vVy', fM); freeSlider('sVz', 'vz', 'vVz', fM);
+  VEC.forEach(bindPolar);
+  if ($$('bRand'))   $$('bRand').addEventListener('click', randomizeAll);
+  if ($$('bResetF')) $$('bResetF').addEventListener('click', resetFree);
+  if ($$('tAutofit')) $$('tAutofit').addEventListener('change', e => { params.autofit = e.target.checked; });
   $$('sE').addEventListener('input', e => { params.E = +e.target.value; $$('vE').innerHTML = params.E.toFixed(2) + '×10⁶'; recompute(); });
   $$('sV0').addEventListener('input', e => { params.v0 = +e.target.value; $$('vV0').innerHTML = params.v0.toFixed(1) + '×10⁶'; recompute(); });
   $$('tRest').addEventListener('change', e => {

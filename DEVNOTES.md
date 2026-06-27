@@ -1,5 +1,29 @@
 # AcadXL-Helix-3D — dev notes
 
+## 2026-06-27 — Free-mode polar controls: stretch + rotate + randomize + auto-spin (Mohit)
+Reworked the Free-3D inputs from raw xyz sliders into intuitive **per-vector polar controls** and
+added playground polish. Each of **B, E, v₀** now has: a **magnitude (stretch)** slider, **tilt θ**
+(0–180° from +y) and **spin φ** (0–360° azimuth) — together they reach EVERY direction, so
+"opposite" is just a 180° angle (negative components no longer needed). `vecFromPolar()` +
+`syncVec()` convert polar → the xyz the RK4 integrator reads; `recompute('free')` calls `syncVec`
+first so components are always fresh.
+- **🎲 randomize** per vector (`randomizeVec`) + a global **🎲 Randomize all** (`randomizeAll`) that
+  also `fitCamera()`s; v keeps a min magnitude so there's always motion, B/E may roll to 0.
+- **⟳ auto-rotate** per vector (`spin.{B,E,v}`): the render loop calls `freeSpin()` which advances
+  that vector's φ ~0.7°/frame, re-integrates and updates the arrow LIVE — the trajectory morphs as
+  the field sweeps a cone. The ⟳ button gets a spinning `.on` indicator. NOTE: φ on a vector at
+  θ=0 is degenerate (no visible change) — auto-rotate reads best with θ≠0.
+- **↺ Reset** (`resetFree`) restores `FREE_DEF` + clears spins. **auto-fit** toggle reframes while
+  spinning/stretching.
+- **Trace decoupling:** removed the `state.phi` reset from `buildFreePath()` (it froze the trace at
+  0 when auto-spin rebuilt every frame). Now `restartTrace()` is called explicitly on user
+  edits/randomize/mode-switch ONLY — auto-spin morphs the path while the particle keeps tracing.
+- Panel: `#pbody` is now scrollable (`max-height:calc(100vh-96px)`, slim scrollbar) since the free
+  controls make it tall. Section headers carry the 🎲/⟳ tools (`.vtools/.vbtn`).
+- **Verified** (real browser): all controls present; stretch B→2T halves the period (32.8 ns);
+  Randomize-all ×6 all-finite (no NaN); Reset→B-only restores exact original defaults; reel
+  capture-entry still forces helix; no console errors.
+
 ## 2026-06-27 — "Free 3D" full vector sandbox (Mohit: set B, E, v incl. zero & negative)
 Added a **4th interactive scenario `free`** — a general charged-particle sandbox where **B, E and
 the initial velocity v₀ are each arbitrary 3-vectors** (every component a slider from −3…+3, so
