@@ -1,5 +1,35 @@
 # AcadXL-Helix-3D — dev notes
 
+## 2026-06-27 — Free mode: fix "nothing visible" + drag-to-manipulate vectors (Mohit)
+Two issues from Mohit's screenshot/feedback:
+**(1) Empty scene after some randomizations.** A drift-dominated combo integrated a helix that
+translated ~34 world units (radius only ~1), so framing the whole thing made the coils an
+invisible thin line — and paused-at-start it drew only the origin charge/arrows, which the
+fit-pan pushed off-screen. Fixes:
+- **Adaptive world scale** in `buildFreePath()`: integrate in metres, measure the bbox, then
+  `scaleWorld = min(SC, TARGET/extent)` with `TARGET=14`. Small/normal paths keep the natural
+  `SC=60` (default look unchanged); only oversized drift paths get compressed to ~14 world so they
+  always fit. Physics readouts are SI and unaffected. `geom.vref` now measured from consecutive
+  world points.
+- **Faint full-path "ghost"** (`ghost` Line2, opacity .16) drawn in free mode only — the COMPLETE
+  shape is visible even before/while the bright trail traces, and even when paused. Hidden in the
+  reel (`enterCap`) and non-free modes (`applyFields` sets `ghost.visible = mode==='free'`).
+- `restartTrace()` now also resumes play (so an edit/randomize never leaves a frozen scene).
+**(2) Direct manipulation — "resize & reorient vectors by touching/swiping them".**
+- Each arrow gets an invisible raycastable **tip handle** (`mkTip`, r=0.7) at its head; `ARRMAP`
+  centralises per-vector geometry (wpu, maxLen, max, comp keys) so the same length law both draws
+  the arrow and inverts a dragged screen-distance → magnitude.
+- `vectorDrag()` IIFE: capture-phase `pointerdown` on window (so it **preempts OrbitControls** via
+  `stopPropagation` + `controls.enabled=false` only when a tip/arrowhead is hit). Drag projects the
+  pointer onto a plane through the origin facing the camera → direction sets tilt θ/spin φ
+  (reorient), distance sets magnitude (resize), live via `syncFreeSliders→recompute→restartTrace`.
+  Grabbing a vector cancels its auto-spin. Works for mouse AND finger (PointerEvents + setPointerCapture;
+  canvas already `touch-action:none`). Hover shows a grab cursor. Footer gains a free-mode hint.
+- Added `window.__hx.tipScreen(k)` (projects a tip to screen) as a permanent QA aid.
+- **Verified** (real browser): the old 34→14-world path now frames + renders; B-arrow drag
+  reoriented (θ60→118, φ30→319) AND resized (|B|2→3T) in one gesture with sliders/readout following;
+  reset/fit clean; no console errors.
+
 ## 2026-06-27 — Free-mode polar controls: stretch + rotate + randomize + auto-spin (Mohit)
 Reworked the Free-3D inputs from raw xyz sliders into intuitive **per-vector polar controls** and
 added playground polish. Each of **B, E, v₀** now has: a **magnitude (stretch)** slider, **tilt θ**

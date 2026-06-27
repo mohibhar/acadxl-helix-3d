@@ -102,13 +102,11 @@ function buildFreePath() {
   else                T_total = 0.08 / Math.max(vm, 1e4);            // straight drift ~0.08 m
   const N = 1400, dt = T_total / N;
   const acc = vv => E.clone().add(vv.clone().cross(B)).multiplyScalar(q / m);
-  freePts = [];
-  let vmaxPerRad = 1e-6;
-  const dPhi = (2 * Math.PI * TURNS_I.free) / N;           // φ step matching one integration step
+  // pass 1: integrate the trajectory in metres
+  const ptsM = [];
+  const mn = new THREE.Vector3(1e30, 1e30, 1e30), mx = new THREE.Vector3(-1e30, -1e30, -1e30);
   for (let i = 0; i <= N; i++) {
-    freePts.push(x.clone().multiplyScalar(SC));
-    vmaxPerRad = Math.max(vmaxPerRad, v.length() * SC * dt / dPhi);   // |dpos/dφ| in world units
-    // classic RK4 on the (x, v) state
+    ptsM.push(x.clone()); mn.min(x); mx.max(x);
     const k1v = acc(v),                                  k1x = v.clone();
     const k2v = acc(v.clone().addScaledVector(k1v, dt / 2)), k2x = v.clone().addScaledVector(k1v, dt / 2);
     const k3v = acc(v.clone().addScaledVector(k2v, dt / 2)), k3x = v.clone().addScaledVector(k2v, dt / 2);
@@ -116,10 +114,22 @@ function buildFreePath() {
     x.addScaledVector(k1x, dt / 6).addScaledVector(k2x, dt / 3).addScaledVector(k3x, dt / 3).addScaledVector(k4x, dt / 6);
     v.addScaledVector(k1v, dt / 6).addScaledVector(k2v, dt / 3).addScaledVector(k3v, dt / 3).addScaledVector(k4v, dt / 6);
   }
-  geom.vref = vmaxPerRad;                                  // velocity-arrow length reference
+  // adaptive world scale: small paths keep the natural SC; large (drift-dominated) paths are
+  // compressed so the whole shape always fits ~TARGET world units and never sails off-screen.
+  const TARGET = 14, extM = Math.max(mx.x - mn.x, mx.y - mn.y, mx.z - mn.z, 1e-12);
+  const scaleWorld = Math.min(SC, TARGET / extM);
+  freePts = ptsM.map(p => p.clone().multiplyScalar(scaleWorld));
+  // pass 2: velocity-arrow length reference = peak |dpos/dφ| in world units
+  let vmaxPerRad = 1e-6; const dPhi = (2 * Math.PI * TURNS_I.free) / N;
+  for (let i = 1; i <= N; i++) vmaxPerRad = Math.max(vmaxPerRad, freePts[i].distanceTo(freePts[i - 1]) / dPhi);
+  geom.vref = vmaxPerRad;
+  setGhost();                                             // refresh the faint full-path silhouette
 }
 // restart the free-mode trace from the start (called on user edits / randomize, NOT on auto-spin)
-function restartTrace() { state.phi = showFull ? phiMax() : 0; }
+function restartTrace() {
+  state.phi = showFull ? phiMax() : 0;
+  if (!showFull) { playing = true; const b = $$('bPlay'); if (b) b.innerHTML = '⏸&nbsp;Pause'; }
+}
 
 // ---------- renderer / scene ----------
 const canvas = document.getElementById('c');
@@ -286,22 +296,33 @@ function mkVec(hex) {
 const arrB = mkVec(COL.field), arrE = mkVec(COL.efield), arrV0 = mkVec(0x7CF2B0);
 const lblB = makeLabel('B', COL.field, 0.62), lblE = makeLabel('E', COL.efield, 0.62), lblV0 = velLabel('v', '0', 0x7CF2B0);
 [lblB, lblE, lblV0].forEach(s => { s.visible = false; freeFieldGrp.add(s); });
-// place one arrow: dir+length from a physics vector, scaled per-quantity, hidden when ~zero
-function setFreeArrow(arr, lbl, vec, worldPerUnit, maxLen) {
+// invisible but raycastable grab-handle at each arrow's tip (drag it to reorient + resize)
+function mkTip() {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(0.7, 12, 12),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthTest: false }));
+  m.visible = false; freeFieldGrp.add(m); return m;
+}
+const tipB = mkTip(), tipE = mkTip(), tipV0 = mkTip();
+// per-vector arrow geometry: base length 0.8 + magnitude·wpu, capped at maxLen; keep the
+// inverse handy so a dragged tip maps screen distance → magnitude. max = slider maximum.
+const ARRMAP = {
+  B: { arr: arrB, lbl: lblB, tip: tipB, comp: ['Bx', 'By', 'Bz'], wpu: 2.1, maxLen: 7,   max: 3 },
+  E: { arr: arrE, lbl: lblE, tip: tipE, comp: ['Ex', 'Ey', 'Ez'], wpu: 14,  maxLen: 6,   max: 0.3 },
+  v: { arr: arrV0, lbl: lblV0, tip: tipV0, comp: ['vx', 'vy', 'vz'], wpu: 1.4, maxLen: 6.5, max: 3 },
+};
+function setFreeArrow(k) {
+  const c = ARRMAP[k];
+  const vec = new THREE.Vector3(params[c.comp[0]], params[c.comp[1]], params[c.comp[2]]);
   const m = vec.length();
-  if (m < 1e-6) { arr.visible = false; lbl.visible = false; return; }
-  const len = Math.min(maxLen, 0.8 + m * worldPerUnit);
-  arr.visible = true; arr.position.set(0, 0, 0);
-  arr.setDirection(vec.clone().normalize());
-  arr.setLength(len, Math.min(0.4, len * 0.26), Math.min(0.22, len * 0.16));
-  lbl.visible = true;
-  lbl.position.copy(vec.clone().normalize().multiplyScalar(len + 0.3));
+  if (m < 1e-6) { c.arr.visible = false; c.lbl.visible = false; c.tip.visible = false; return; }
+  const len = Math.min(c.maxLen, 0.8 + m * c.wpu), dir = vec.clone().normalize();
+  c.arr.visible = true; c.arr.position.set(0, 0, 0);
+  c.arr.setDirection(dir);
+  c.arr.setLength(len, Math.min(0.4, len * 0.26), Math.min(0.22, len * 0.16));
+  c.lbl.visible = true; c.lbl.position.copy(dir.clone().multiplyScalar(len + 0.3));
+  c.tip.visible = true; c.tip.position.copy(dir.clone().multiplyScalar(len));
 }
-function updateFreeArrows() {
-  setFreeArrow(arrB, lblB, new THREE.Vector3(params.Bx, params.By, params.Bz), 2.1, 7);        // T
-  setFreeArrow(arrE, lblE, new THREE.Vector3(params.Ex, params.Ey, params.Ez), 14, 6);         // ×10⁶ V/m
-  setFreeArrow(arrV0, lblV0, new THREE.Vector3(params.vx, params.vy, params.vz), 1.4, 6.5);     // ×10⁶ m/s
-}
+function updateFreeArrows() { setFreeArrow('B'); setFreeArrow('E'); setFreeArrow('v'); }
 
 // ---------- the charged particle (+q) ----------
 const charge = new THREE.Mesh(
@@ -396,6 +417,15 @@ function updateVel() {
   setVelArr(velTotArr, p, totVec, vel.tot ? totVec.length() : 0);
   lblTot.visible = vel.tot;
   if (vel.tot) lblTot.position.copy(p).add(totVec).addScaledVector(totVec.clone().normalize(), 0.22).add(new THREE.Vector3(-0.05, 0.22, 0));
+}
+
+// ---------- faint full-path "ghost" (free mode only) — the whole shape is always visible ----------
+let ghost = fatLine([new THREE.Vector3(), new THREE.Vector3(0, 0, 0.001)], COL.trail, 2.2, 0.16);
+ghost.visible = false; scene.add(ghost);
+function setGhost() {
+  if (!freePts.length) return;
+  const geo = new LineGeometry(); geo.setPositions(freePts.flatMap(p => [p.x, p.y, p.z]));
+  ghost.geometry.dispose(); ghost.geometry = geo; ghost.computeLineDistances();
 }
 
 // ---------- the helical trail (revealed progressively) ----------
@@ -516,7 +546,63 @@ function animate() {
 onResize(); animate();
 // small QA handle (harmless; reel doesn't depend on it) — drive a frame in a throttled/bg tab
 window.__hx = { step(p){ if(p!=null) state.phi = p; applyState(); renderer.render(scene, camera); },
-  get phi(){ return state.phi; }, posOf, freeLen: () => freePts.length };
+  get phi(){ return state.phi; }, posOf, freeLen: () => freePts.length,
+  tipScreen(k){ const t = {B:tipB,E:tipE,v:tipV0}[k]; if(!t.visible) return null;
+    const v = t.getWorldPosition(new THREE.Vector3()).project(camera);
+    const r = renderer.domElement.getBoundingClientRect();
+    return [ (v.x*0.5+0.5)*r.width + r.left, (-v.y*0.5+0.5)*r.height + r.top ]; } };
+
+// ===================== DIRECT VECTOR MANIPULATION =====================
+// In Free 3D, grab a vector's arrowhead (mouse or finger) and drag: the direction follows the
+// pointer (reorient) and the distance from the origin sets the magnitude (resize). Live.
+(function vectorDrag() {
+  const ray = new THREE.Raycaster();
+  const ndc = new THREE.Vector2(), plane = new THREE.Plane(), camDir = new THREE.Vector3(), hitP = new THREE.Vector3();
+  let grab = null;                                   // ARRMAP key currently dragged ('B'|'E'|'v')
+  const POL = { B: { mag: 'Bmag', th: 'Bth', az: 'Baz' }, E: { mag: 'Emag', th: 'Eth', az: 'Eaz' }, v: { mag: 'vmag', th: 'vth', az: 'vaz' } };
+  const setNDC = e => { const r = canvas.getBoundingClientRect();
+    ndc.x = ((e.clientX - r.left) / r.width) * 2 - 1; ndc.y = -((e.clientY - r.top) / r.height) * 2 + 1; };
+  function pick(e) {                                  // which vector (tip or arrowhead) is under the pointer
+    setNDC(e); ray.setFromCamera(ndc, camera);
+    const objs = [], map = new Map();
+    for (const k of ['B', 'E', 'v']) { const c = ARRMAP[k];
+      if (c.tip.visible) { objs.push(c.tip); map.set(c.tip, k); }
+      if (c.arr.visible) { objs.push(c.arr.cone); map.set(c.arr.cone, k); } }
+    const hits = ray.intersectObjects(objs, false);
+    return hits.length ? map.get(hits[0].object) : null;
+  }
+  function applyDrag(e) {
+    setNDC(e); ray.setFromCamera(ndc, camera);
+    camera.getWorldDirection(camDir);
+    plane.setFromNormalAndCoplanarPoint(camDir, freeFieldGrp.position);   // drag plane through origin, facing camera
+    if (!ray.ray.intersectPlane(plane, hitP)) return;
+    const c = ARRMAP[grab], P = POL[grab];
+    const L = Math.min(c.maxLen, Math.max(0, hitP.length()));
+    const mag = Math.min(c.max, Math.max(0, (L - 0.8) / c.wpu));
+    if (hitP.lengthSq() > 1e-6) {
+      const dir = hitP.clone().normalize();
+      params[P.th] = Math.round(Math.acos(THREE.MathUtils.clamp(dir.y, -1, 1)) * 180 / Math.PI);
+      params[P.az] = Math.round((Math.atan2(dir.x, dir.z) * 180 / Math.PI + 360) % 360);
+    }
+    params[P.mag] = +mag.toFixed(grab === 'E' ? 2 : 1);
+    syncFreeSliders(); recompute(); restartTrace();
+  }
+  addEventListener('pointerdown', e => {             // capture-phase: preempt OrbitControls when a tip is grabbed
+    if (mode !== 'free' || lessonActive || e.target !== canvas) return;
+    const k = pick(e); if (!k) return;
+    grab = k; controls.enabled = false; canvas.style.cursor = 'grabbing';
+    if (spin[k]) { spin[k] = false; const sb = $$('spin' + k.toUpperCase()); if (sb) sb.classList.remove('on'); }
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    e.stopPropagation(); e.preventDefault(); applyDrag(e);
+  }, true);
+  addEventListener('pointermove', e => {
+    if (grab) { applyDrag(e); e.preventDefault(); return; }
+    if (mode === 'free' && !lessonActive && e.target === canvas) canvas.style.cursor = pick(e) ? 'grab' : '';
+  }, true);
+  const end = () => { if (!grab) return; grab = null; controls.enabled = !lessonActive; canvas.style.cursor = ''; };
+  addEventListener('pointerup', end, true);
+  addEventListener('pointercancel', end, true);
+})();
 
 // ===================== REEL =====================
 let lessonActive = false;
@@ -538,7 +624,7 @@ function enterCap() {
   plus = plusPos; plusPos.visible = true; plusNeg.visible = false;
   charge.material.color.set(COL.charge); charge.material.emissive.set(COL.charge);
   glow.material.color.set(0xffffff); fieldGrp.visible = true; axisLine.visible = true;
-  eParGrp.visible = false; crossGrp.visible = false; freeFieldGrp.visible = false;
+  eParGrp.visible = false; crossGrp.visible = false; freeFieldGrp.visible = false; ghost.visible = false;
   Object.assign(CAM, { az: -0.6, el: Math.PI / 2, rad: 9.0, ty: 0.0 });
   radiusGrp.visible = false; pitchGrp.visible = false;
   vel.perp = vel.para = vel.tot = false; velGrp.visible = false;
@@ -717,6 +803,7 @@ function applyFields() {
   eParGrp.visible = f && mode === 'epar';
   crossGrp.visible = f && mode === 'ecross';
   freeFieldGrp.visible = f && mode === 'free';     // live B/E/v₀ arrows in their real directions
+  ghost.visible = mode === 'free';                 // faint full-path silhouette (independent of field toggle)
 }
 
 // frame the whole path big: sample posOf, fit the camera tight to its bounding box, and pan the

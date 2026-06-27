@@ -80,6 +80,8 @@
   #panel[data-mode="free"] .row.m-scalarB{display:none}
   .toggles label.m-free{display:none}
   #panel[data-mode="free"] .toggles label.m-free{display:flex}
+  .pfoot .m-free{display:none}
+  #panel[data-mode="free"] .pfoot .m-free{display:inline}
   .row.seclab{grid-template-columns:1fr auto;align-items:center;margin-top:2px}
   .row .sec{font-size:11px;font-weight:700;letter-spacing:.2px;padding-top:3px}
   .row .sec b{font-style:italic}
@@ -228,7 +230,7 @@
         <label><input type="checkbox" id="tFull"> full path</label>
         <label class="m-free"><input type="checkbox" id="tAutofit"> auto-fit</label>
       </div>
-      <div class="pfoot">drag scene to orbit · scroll / pinch to zoom · ⤢ Fit re-centres</div>
+      <div class="pfoot">drag scene to orbit · scroll / pinch to zoom · ⤢ Fit re-centres<br><span class="m-free" style="color:var(--perp)">drag a B / E / v arrow to aim &amp; resize it</span></div>
     </div>
   </div>
 
